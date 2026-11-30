@@ -241,7 +241,7 @@ struct SettingsView: View {
                 if !calendarSync.selectedIDs.isEmpty {
                     Button("캘린더 선택 해제") { calendarSync.deselectAll() }
                 }
-                Text("Took에서 체크하거나 숨겨도 구글 원본 일정은 바뀌지 않아요. 캘린더 일정은 7일 범위로 갱신됩니다.")
+                Text("완료 체크는 Took에만 반영돼요. 연동 일정을 삭제하면 원본 캘린더에서도 삭제됩니다.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("일정 이틀 전 알림", isOn: $calendarNotifications.enabled)
                 if calendarNotifications.enabled {

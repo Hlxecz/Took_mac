@@ -21,6 +21,8 @@ struct WidgetView: View {
     @State private var aiMessage: String?
     @State private var calendarMonth = Date()
     @State private var calendarSelection = Date()
+    @State private var calendarDeletion: TaskItem?
+    @State private var calendarRestoration: ActivityRecord?
     @FocusState private var inputFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -52,6 +54,20 @@ struct WidgetView: View {
         }
         .sheet(item: $editingTask) { task in
             EditTaskView(task: task, store: store)
+        }
+        .confirmationDialog("원본 캘린더에서도 삭제할까요?", isPresented: Binding(get: { calendarDeletion != nil },
+            set: { if !$0 { calendarDeletion = nil } }), titleVisibility: .visible, presenting: calendarDeletion) { task in
+            Button("캘린더에서도 삭제", role: .destructive) { deleteLinkedTask(task) }
+            Button("취소", role: .cancel) {}
+        } message: { task in
+            Text("‘\(task.title)’를 원본 캘린더에서도 삭제합니다. 반복 일정은 선택한 회차만 삭제합니다.")
+        }
+        .confirmationDialog("캘린더에 다시 추가할까요?", isPresented: Binding(get: { calendarRestoration != nil },
+            set: { if !$0 { calendarRestoration = nil } }), titleVisibility: .visible, presenting: calendarRestoration) { record in
+            Button("캘린더와 Took에 복원") { restoreLinkedRecord(record) }
+            Button("취소", role: .cancel) {}
+        } message: { _ in
+            Text("같은 제목과 날짜·시간으로 새 일정을 만듭니다. 참석자 초대와 반복 설정은 복원되지 않습니다.")
         }
         .alert("확인이 필요해요", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("확인") { store.error = nil }
@@ -326,8 +342,9 @@ struct WidgetView: View {
                         try $0.edit(id: task.id, title: task.title, scheduledDate: Calendar.current.date(byAdding: .day, value: 1, to: Date())!, repeatRule: task.repeatRule)
                     }
                 }.disabled(task.calendarPlan != nil)
-                Button("휴지통으로", systemImage: "trash", role: .destructive) {
-                    animate { _ = store.change("휴지통으로 옮겼어요") { $0.delete(id: task.id) } }
+                Button(task.calendarPlan == nil ? "휴지통으로" : "캘린더에서도 삭제", systemImage: "trash", role: .destructive) {
+                    if task.calendarPlan != nil { calendarDeletion = task }
+                    else { animate { _ = store.change("휴지통으로 옮겼어요") { $0.delete(id: task.id) } } }
                 }
             } label: { Image(systemName: "ellipsis").frame(width: 18, height: 25) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary).accessibilityLabel("\(task.title) 메뉴")
@@ -346,10 +363,23 @@ struct WidgetView: View {
                 Text("\(record.date.formatted(.dateTime.month().day().hour().minute().locale(Locale(identifier: "ko_KR")))) · \(record.kind == .completed ? "완료" : "휴지통")")
                     .font(.system(size: 10)).foregroundStyle(.tertiary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Button("복원") { animate { _ = store.change("계획을 복원했어요") { $0.restore(recordID: record.id) } } }
+            Button(record.calendarDeleted == true ? "캘린더에 복원" : "복원") {
+                if record.calendarDeleted == true { calendarRestoration = record }
+                else { restoreLinkedRecord(record) }
+            }
                 .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(tookBlue).padding(.top, 4)
                 .accessibilityLabel("\(record.task.title) 복원")
         }.padding(.vertical, 12)
+    }
+
+    private func deleteLinkedTask(_ task: TaskItem) {
+        do { _ = try calendarSync.deleteLinkedTask(id: task.id) }
+        catch { store.error = error.localizedDescription }
+    }
+
+    private func restoreLinkedRecord(_ record: ActivityRecord) {
+        do { _ = try calendarSync.restoreLinkedRecord(id: record.id) }
+        catch { store.error = error.localizedDescription }
     }
 
     private func emptyState(symbol: String, title: String, detail: String) -> some View {

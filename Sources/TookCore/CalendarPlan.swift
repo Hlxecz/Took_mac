@@ -33,6 +33,14 @@ public struct CalendarPlan: Codable, Equatable, Sendable {
         let day = calendar.date(byAdding: .day, value: -2, to: calendar.startOfDay(for: start))!
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)!
     }
+
+    public func isSameSourceOccurrence(as other: CalendarPlan) -> Bool {
+        if key == other.key { return true }
+        guard let eventIdentifier, eventIdentifier == other.eventIdentifier,
+              let calendarID, calendarID == other.calendarID else { return false }
+        // 같은 반복 일정 ID라도 회차가 다르면 다른 일정이다.
+        return key.split(separator: "|").last == other.key.split(separator: "|").last
+    }
 }
 
 extension TaskDocument {

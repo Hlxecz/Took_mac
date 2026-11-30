@@ -55,6 +55,11 @@ public struct ActivityRecord: Codable, Identifiable, Equatable, Sendable {
     public let task: TaskItem
     public let date: Date
     public let kind: Kind
+    public let calendarDeleted: Bool?
+
+    public init(id: UUID, task: TaskItem, date: Date, kind: Kind, calendarDeleted: Bool? = nil) {
+        self.id = id; self.task = task; self.date = date; self.kind = kind; self.calendarDeleted = calendarDeleted
+    }
 }
 
 public enum TaskError: LocalizedError {
@@ -143,25 +148,35 @@ public struct TaskDocument: Codable, Equatable, Sendable {
         }
     }
 
-    public mutating func delete(id: UUID, now: Date = Date()) {
+    public mutating func delete(id: UUID, now: Date = Date(), calendarDeleted: Bool = false) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         let item = tasks.remove(at: index)
         suppressCalendarPlan(item)
-        history.insert(ActivityRecord(id: UUID(), task: item, date: now, kind: .deleted), at: 0)
+        history.insert(ActivityRecord(id: UUID(), task: item, date: now, kind: .deleted,
+                                      calendarDeleted: calendarDeleted ? true : nil), at: 0)
     }
 
-    public mutating func restore(recordID: UUID) {
+    public mutating func restore(recordID: UUID, replacementCalendarPlan: CalendarPlan? = nil) {
         guard let index = history.firstIndex(where: { $0.id == recordID }) else { return }
         let record = history.remove(at: index)
+        var task = record.task
+        if let replacementCalendarPlan {
+            task.calendarPlan = replacementCalendarPlan
+            task.title = replacementCalendarPlan.title
+            task.scheduledDate = replacementCalendarPlan.start
+        }
         if let key = record.task.calendarPlan?.key {
-            suppressedCalendarPlans?[key] = nil
+            if replacementCalendarPlan == nil || replacementCalendarPlan?.key == key {
+                suppressedCalendarPlans?[key] = nil
+            }
             // 날짜가 바뀌어 이미 다시 들어온 일정은 최신 내용 그대로 한 번만 남긴다.
-            if tasks.contains(where: { $0.calendarPlan?.key == key }) { return }
+            if tasks.contains(where: { $0.calendarPlan?.key == task.calendarPlan?.key }) { return }
         }
         if let existing = tasks.firstIndex(where: { $0.id == record.task.id }) {
-            tasks[existing].scheduledDate = min(tasks[existing].scheduledDate, record.task.scheduledDate)
+            if replacementCalendarPlan != nil { tasks[existing] = task }
+            else { tasks[existing].scheduledDate = min(tasks[existing].scheduledDate, record.task.scheduledDate) }
         } else {
-            tasks.append(record.task)
+            tasks.append(task)
         }
     }
 
