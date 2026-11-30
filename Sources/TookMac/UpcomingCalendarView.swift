@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import TookCore
 
 struct UpcomingCalendarView<Row: View>: View {
@@ -51,6 +52,12 @@ struct UpcomingCalendarView<Row: View>: View {
                         }
                     }
                 }
+                .contentShape(Rectangle())
+                .background(CalendarScrollBridge(onMove: moveMonth).frame(maxWidth: .infinity, maxHeight: .infinity))
+                .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                    let x = value.translation.width, y = value.translation.height
+                    if abs(x) >= 45 && abs(x) > abs(y) * 1.4 { moveMonth(x < 0 ? 1 : -1) }
+                })
                 Divider().opacity(0.5)
                 HStack {
                     Text(selection.formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ko_KR"))))
@@ -95,5 +102,52 @@ struct UpcomingCalendarView<Row: View>: View {
         let start = calendar.dateInterval(of: .month, for: month)!.start
         month = calendar.date(byAdding: .month, value: offset, to: start)!
         selection = calendar.isDate(Date(), equalTo: month, toGranularity: .month) ? Date() : month
+    }
+}
+
+private struct CalendarScrollBridge: NSViewRepresentable {
+    let onMove: (Int) -> Void
+    func makeNSView(context: Context) -> CalendarScrollView {
+        let view = CalendarScrollView()
+        view.onMove = onMove
+        return view
+    }
+    func updateNSView(_ nsView: CalendarScrollView, context: Context) { nsView.onMove = onMove }
+    static func dismantleNSView(_ nsView: CalendarScrollView, coordinator: ()) { nsView.stopMonitoring() }
+}
+
+private final class CalendarScrollView: NSView {
+    var onMove: ((Int) -> Void)?
+    private var monitor: Any?
+    private var swipe = CalendarSwipe()
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stopMonitoring()
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            // AppKit은 로컬 이벤트 모니터를 메인 스레드에서 호출한다.
+            let handled = MainActor.assumeIsolated {
+                guard let self, let window = self.window,
+                      event.window === window || (event.window == nil && window.isKeyWindow) else { return false }
+                let point = event.window == nil ? window.convertPoint(fromScreen: NSEvent.mouseLocation) : event.locationInWindow
+                guard self.bounds.contains(self.convert(point, from: nil)) else { return false }
+                let x = (event.scrollingDeltaX == 0 ? event.deltaX : event.scrollingDeltaX) * (event.hasPreciseScrollingDeltas ? 1 : 10)
+                let y = (event.scrollingDeltaY == 0 ? event.deltaY : event.scrollingDeltaY) * (event.hasPreciseScrollingDeltas ? 1 : 10)
+                let direction = self.swipe.consume(horizontal: x, vertical: y, time: event.timestamp,
+                    newGesture: event.phase.contains(.began) || event.phase.contains(.mayBegin),
+                    momentum: !event.momentumPhase.isEmpty, hasPhase: !event.phase.isEmpty)
+                if let direction { self.onMove?(direction) }
+                return abs(x) > abs(y) * 1.4 && x != 0
+            }
+            return handled ? nil : event
+        }
+    }
+
+    func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
     }
 }
