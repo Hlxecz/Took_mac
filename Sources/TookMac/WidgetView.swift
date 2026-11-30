@@ -34,8 +34,11 @@ struct WidgetView: View {
         .background {
             ZStack {
                 // 배경 화면과 창 포커스에 상관없이 같은 색을 사용한다.
-                colorScheme == .dark ? Color(white: 0.118) : Color(white: 0.97)
-                LinearGradient(colors: [accent.opacity(0.09), .clear], startPoint: .top, endPoint: .center)
+                colorScheme == .dark ? Color(white: 0.075) : Color(white: 0.97)
+                LinearGradient(colors: [accent.opacity(0.04), .clear], startPoint: .top, endPoint: .center)
+                if preferences.particlesEnabled {
+                    FloatingDotsBackground(color: accent, paused: !preferences.planWindowVisible)
+                }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 22))
@@ -412,6 +415,32 @@ struct WidgetView: View {
 
     private func animate(_ action: () -> Void) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18), action)
+    }
+}
+
+private struct FloatingDotsBackground: View {
+    let color: Color
+    let paused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: paused || reduceMotion)) { timeline in
+            Canvas { context, size in
+                let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                for index in 0..<12 {
+                    let phase = Double(index) * 1.9
+                    // 글과 카드가 시작되는 20pt 안쪽으로 점이 들어가지 않게 가장자리에 둔다.
+                    let edge = 8 + sin(time / 13 + phase) * 2.5
+                    let x = index.isMultiple(of: 2) ? edge : size.width - edge
+                    let y = size.height * (0.08 + Double(index / 2) * 0.16) + cos(time / 14 + phase) * 8
+                    let radius = 0.9 + Double(index % 3) * 0.3
+                    let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                    context.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.18 + Double(index % 3) * 0.035)))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

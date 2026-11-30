@@ -124,6 +124,10 @@ final class TaskStore: ObservableObject {
 
 @MainActor
 final class WidgetPreferences: ObservableObject {
+    @Published var planWindowVisible = false
+    @Published var particlesEnabled: Bool {
+        didSet { UserDefaults.standard.set(particlesEnabled, forKey: "particlesEnabled") }
+    }
     @Published var appearance: String {
         didSet { UserDefaults.standard.set(appearance, forKey: "appearance"); windowChanged?() }
     }
@@ -135,6 +139,7 @@ final class WidgetPreferences: ObservableObject {
     }
     var windowChanged: (() -> Void)?
     init() {
+        particlesEnabled = UserDefaults.standard.object(forKey: "particlesEnabled") as? Bool ?? true
         knockEnabled = UserDefaults.standard.bool(forKey: "knockEnabled")
         knockThreshold = UserDefaults.standard.object(forKey: "knockThreshold") as? Double ?? 0.045
         appearance = UserDefaults.standard.string(forKey: "appearance") ?? "system"

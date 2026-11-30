@@ -9,7 +9,7 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store = TaskStore()
     private lazy var calendarSync = CalendarSync(store: store)
     private lazy var calendarNotifications = CalendarNotifications(store: store)
@@ -37,10 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--verify-window-toggle") {
             showMainWindow()
             let original = mainWindow.windowNumber
+            precondition(preferences.planWindowVisible)
             togglePlanWindow()
-            precondition(!mainWindow.isVisible)
+            precondition(!mainWindow.isVisible && !preferences.planWindowVisible)
             togglePlanWindow()
-            precondition(mainWindow.isVisible && mainWindow.windowNumber == original)
+            precondition(mainWindow.isVisible && mainWindow.windowNumber == original && preferences.planWindowVisible)
             hideWindows()
             print("계획 창 열기 → 숨기기 → 같은 창 다시 열기 검증 통과")
             NSApp.terminate(nil)
@@ -76,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow.isOpaque = false
         mainWindow.backgroundColor = .windowBackgroundColor
         mainWindow.isReleasedWhenClosed = false
+        mainWindow.delegate = self
         mainWindow.level = .floating
         mainWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         mainWindow.minSize = NSSize(width: 400, height: 520)
@@ -120,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.refresh()
         calendarSync.refresh()
         mainWindow.makeKeyAndOrderFront(nil)
+        preferences.planWindowVisible = true
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.orderOut(nil)
     }
@@ -132,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func hideWindows() {
+        preferences.planWindowVisible = false
         mainWindow?.orderOut(nil)
         settingsWindow?.orderOut(nil)
     }
@@ -154,6 +158,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         mainWindow.orderOut(nil)
+        preferences.planWindowVisible = false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === mainWindow { preferences.planWindowVisible = false }
+    }
+    func windowDidMiniaturize(_ notification: Notification) {
+        if notification.object as? NSWindow === mainWindow { preferences.planWindowVisible = false }
+    }
+    func windowDidDeminiaturize(_ notification: Notification) {
+        if notification.object as? NSWindow === mainWindow { preferences.planWindowVisible = true }
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -270,6 +285,9 @@ struct SettingsView: View {
                 }.disabled(store.accentColor == .coral)
             }
             Text("앱·달력·위젯의 포인트 색상에 적용돼요. 위젯 반영 시점은 macOS가 관리해요.")
+                .font(.caption).foregroundStyle(.secondary)
+            Toggle("배경에 떠다니는 점", isOn: $preferences.particlesEnabled)
+            Text("포인트 색상의 작은 점들이 양옆 여백에서만 움직여요. macOS의 동작 줄이기가 켜져 있으면 멈춰요.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("로그인할 때 자동으로 실행", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { _, value in
