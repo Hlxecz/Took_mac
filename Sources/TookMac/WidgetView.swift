@@ -428,14 +428,9 @@ private struct FloatingDotsBackground: View {
             Canvas { context, size in
                 let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
                 for index in 0..<12 {
-                    let phase = Double(index) * 1.9
-                    // 글과 카드가 시작되는 20pt 안쪽으로 점이 들어가지 않게 가장자리에 둔다.
-                    let edge = 8 + sin(time / 13 + phase) * 2.5
-                    let x = index.isMultiple(of: 2) ? edge : size.width - edge
-                    let y = size.height * (0.08 + Double(index / 2) * 0.16) + cos(time / 14 + phase) * 8
-                    let radius = 0.9 + Double(index % 3) * 0.3
-                    let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-                    context.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.18 + Double(index % 3) * 0.035)))
+                    let dot = EdgeParticle(index: index, time: time, width: size.width, height: size.height)
+                    let rect = CGRect(x: dot.x - dot.radius, y: dot.y - dot.radius, width: dot.radius * 2, height: dot.radius * 2)
+                    context.fill(Path(ellipseIn: rect), with: .color(color.opacity(dot.opacity)))
                 }
             }
         }
