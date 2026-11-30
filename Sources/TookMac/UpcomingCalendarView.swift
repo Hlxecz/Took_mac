@@ -15,7 +15,7 @@ struct UpcomingCalendarView<Row: View>: View {
             let cells = CalendarMonth.cells(for: month, calendar: calendar)
             let rows = max(cells.count / 7, 1)
             let compact = geometry.size.height < 320
-            let calendarHeight = min(geometry.size.height * 0.64, 360)
+            let calendarHeight = min(geometry.size.height * 0.48, 215)
             let cellHeight = max((calendarHeight - (compact ? 50 : 58) - CGFloat(rows - 1) * 3) / CGFloat(rows), 14)
             let counts = Dictionary(grouping: tasks, by: { calendar.startOfDay(for: $0.scheduledDate) }).mapValues(\.count)
             let selected = tasks.filter { calendar.isDate($0.scheduledDate, inSameDayAs: selection) }

@@ -321,12 +321,12 @@ struct WidgetView: View {
                     Label("\(plan.calendarTitle) · \(plan.isAllDay ? "종일" : plan.start.formatted(date: .omitted, time: .shortened))", systemImage: "calendar")
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
-                if task.repeatRule != .none || tab == .upcoming || task.calendarPlan != nil {
+                if task.repeatRule != .none || (tab != .upcoming && task.calendarPlan != nil) {
                     HStack(spacing: 5) {
                         if task.repeatRule != .none {
                             Image(systemName: "repeat"); Text(task.repeatRule.title)
                         }
-                        if tab == .upcoming || task.calendarPlan != nil { Text(task.scheduledDate, format: .dateTime.month().day().locale(Locale(identifier: "ko_KR"))) }
+                        if tab != .upcoming && task.calendarPlan != nil { Text(task.scheduledDate, format: .dateTime.month().day().locale(Locale(identifier: "ko_KR"))) }
                     }.font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 3)
