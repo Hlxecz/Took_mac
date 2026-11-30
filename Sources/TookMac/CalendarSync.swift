@@ -21,6 +21,7 @@ final class CalendarSync: ObservableObject {
     private let events = EKEventStore()
     private let store: TaskStore
     private var subscriptions = Set<AnyCancellable>()
+    private var visibleMonth: DateInterval?
     var writableCalendars: [CalendarChoice] { calendars.filter(\.writable) }
     var defaultWriteCalendarID: String {
         let preferred = UserDefaults.standard.string(forKey: "aiCalendarID")
@@ -75,6 +76,13 @@ final class CalendarSync: ObservableObject {
         refresh()
     }
 
+    func showMonth(_ date: Date) {
+        let month = Calendar.current.dateInterval(of: .month, for: date)!
+        let today = Calendar.current.startOfDay(for: Date())
+        visibleMonth = month.end > today ? DateInterval(start: max(month.start, today), end: month.end) : nil
+        refresh()
+    }
+
     func refresh() {
         authorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
         guard authorized else {
@@ -93,7 +101,13 @@ final class CalendarSync: ObservableObject {
         }
         let now = Date()
         let window = CalendarPlan.window(from: now)
-        let matching = selected.isEmpty ? [] : events.events(matching: events.predicateForEvents(withStart: window.start, end: window.end, calendars: selected))
+        let monthWindow = visibleMonth.flatMap { month in
+            month.end > window.start ? DateInterval(start: max(month.start, window.start), end: month.end) : nil
+        }
+        var matching = selected.isEmpty ? [] : events.events(matching: events.predicateForEvents(withStart: window.start, end: window.end, calendars: selected))
+        if let monthWindow, !selected.isEmpty {
+            matching += events.events(matching: events.predicateForEvents(withStart: monthWindow.start, end: monthWindow.end, calendars: selected))
+        }
         let existingPins = store.document.tasks.compactMap(\.calendarPlan).filter { $0.createdByTook == true }
         let pinnedKeys = Set(existingPins.map(\.key))
         var plans = matching.filter { event in
@@ -111,9 +125,12 @@ final class CalendarSync: ObservableObject {
                 plans.append(pin)
             }
         }
-        if store.syncCalendarPlans(plans, now: now) {
+        var unique: [String: CalendarPlan] = [:]
+        for plan in plans { unique[plan.key] = plan }
+        plans = Array(unique.values)
+        if store.syncCalendarPlans(plans, now: now, additionalWindow: monthWindow) {
             lastSynced = now
-            status = selected.isEmpty ? "가져올 캘린더를 선택해 주세요." : "오늘부터 7일 일정 \(plans.count)개를 확인했어요."
+            status = selected.isEmpty ? "가져올 캘린더를 선택해 주세요." : "\(visibleMonth == nil ? "앞으로 7일" : "일주일·선택한 달") 일정 \(plans.count)개를 확인했어요."
         } else { status = "일정을 저장하지 못했어요. 계획 화면의 오류를 확인해 주세요." }
     }
 

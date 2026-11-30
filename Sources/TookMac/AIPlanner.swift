@@ -24,7 +24,7 @@ final class AIPlanner: ObservableObject {
         error = nil
     }
 
-    func analyze(_ text: String, reference: Date) {
+    func analyze(_ text: String, reference: Date, defaultDate: Date? = nil) {
         reset()
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
@@ -45,7 +45,7 @@ final class AIPlanner: ObservableObject {
             let outputURL = directory.appendingPathComponent("result.json")
             let logURL = directory.appendingPathComponent("cli.log")
             try AIPlanResult.schema.write(to: schemaURL, atomically: true, encoding: .utf8)
-            try prompt(input, reference: reference).write(to: inputURL, atomically: true, encoding: .utf8)
+            try prompt(input, reference: reference, defaultDate: defaultDate ?? reference).write(to: inputURL, atomically: true, encoding: .utf8)
             FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
             let inputHandle = try FileHandle(forReadingFrom: inputURL)
             let logHandle = try FileHandle(forWritingTo: logURL)
@@ -106,7 +106,7 @@ final class AIPlanner: ObservableObject {
         }
     }
 
-    private func prompt(_ input: String, reference: Date) throws -> String {
+    private func prompt(_ input: String, reference: Date, defaultDate: Date) throws -> String {
         let formatter = ISO8601DateFormatter()
         formatter.timeZone = .current
         let quotedInput = String(decoding: try JSONEncoder().encode(input), as: UTF8.self)
@@ -114,7 +114,8 @@ final class AIPlanner: ObservableObject {
         당신은 일정 입력 문장을 간단히 정리하는 변환기입니다. 도구를 호출하거나 파일·웹·캘린더에 접근하지 말고 JSON만 반환하세요.
         기준 날짜/시간: \(formatter.string(from: reference)), 시간대: \(TimeZone.current.identifier).
         사용자 입력에서 서로 다른 일정을 최대 20개 추출하세요. title은 짧고 의미를 보존하고, start/end는 UTC 오프셋이 포함된 RFC3339 문자열로 작성하세요.
-        날짜가 없으면 기준 날짜를 사용합니다. 시간도 없으면 allDay=true이며 start는 그날 0시, end는 다음날 0시(끝 날짜 제외)입니다.
+        '오늘·내일·다음 주' 등 상대 날짜는 위 현재 기준 날짜로 계산합니다. 날짜가 생략된 경우에만 선택한 기본 날짜 \(formatter.string(from: defaultDate))를 사용합니다.
+        시간도 없으면 allDay=true이며 start는 그날 0시, end는 다음날 0시(끝 날짜 제외)입니다.
         시간이 있고 종료·기간이 없으면 1시간으로 정리하세요. 주·월·연도는 기준 날짜를 기준으로 계산하세요.
         반복 요청은 정해진 기간 안의 각 회차를 개별 일정으로 추출하세요. 반복 종료 기간이 없거나 20회를 넘으면 question으로 기간을 물어보고 events는 비우세요.
         날짜·시간을 확정할 수 없으면 추측하지 말고 question에 짧게 물어보고 events는 비우세요.

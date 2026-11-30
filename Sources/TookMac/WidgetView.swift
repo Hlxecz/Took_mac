@@ -19,6 +19,8 @@ struct WidgetView: View {
     @State private var aiEnabled = false
     @State private var aiCalendarID = ""
     @State private var aiMessage: String?
+    @State private var calendarMonth = Date()
+    @State private var calendarSelection = Date()
     @FocusState private var inputFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -58,7 +60,6 @@ struct WidgetView: View {
 
     private func content(now: Date) -> some View {
         let pending = store.document.pending(on: now)
-        let upcoming = store.document.upcoming(after: now)
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))!
         let tomorrowPlans = store.document.scheduled(on: tomorrow)
         let trashed = store.document.history.filter { $0.kind == .deleted }.count
@@ -69,7 +70,7 @@ struct WidgetView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(tab.rawValue)
                         .font(.system(size: 30, weight: .bold)).tracking(-0.8)
-                    Text(tab == .history ? "기록" : "\(tab == .plans ? pending.count : upcoming.count)개의 계획")
+                    Text(tab == .history ? "기록" : tab == .upcoming ? "날짜별로 일정을 확인해요" : "\(pending.count)개의 계획")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
@@ -109,6 +110,12 @@ struct WidgetView: View {
                     Button("다시 불러오기") { store.reload() }
                     Button("저장 폴더 열기") { store.openDataFolder() }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if tab == .upcoming {
+                UpcomingCalendarView(tasks: store.document.tasks, month: $calendarMonth, selection: $calendarSelection) { task in
+                    taskRow(task, now: now)
+                }
+                .onAppear { calendarSync.showMonth(calendarMonth) }
+                .onChange(of: calendarMonth) { _, month in calendarSync.showMonth(month) }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -126,15 +133,13 @@ struct WidgetView: View {
                             }
                             ForEach(store.document.history) { record in historyRow(record) }
                         } else {
-                            let items = tab == .plans ? pending : upcoming
+                            let items = pending
                             if items.isEmpty {
-                                emptyState(symbol: tab == .plans ? "checkmark" : "calendar",
-                                    title: tab == .plans ? "남은 계획이 없어요" : "예정된 계획이 없어요",
-                                    detail: tab == .plans ? "새 계획을 적어 보세요. 완료할 때까지 여기에 남아요." : "계획을 추가할 때 미래 날짜를 골라 보세요.")
+                                emptyState(symbol: "checkmark", title: "남은 계획이 없어요",
+                                           detail: "새 계획을 적어 보세요. 완료할 때까지 여기에 남아요.")
                             }
                             ForEach(items) { task in
-                                if tab == .plans {
-                                    taskRow(task, now: now)
+                                taskRow(task, now: now)
                                         .draggable(task.id.uuidString)
                                         .dropDestination(for: String.self) { ids, _ in
                                             guard let text = ids.first, let source = UUID(uuidString: text),
@@ -143,7 +148,6 @@ struct WidgetView: View {
                                         }
                                         .accessibilityAction(named: "위로 이동") { move(task, in: items, direction: -1) }
                                         .accessibilityAction(named: "아래로 이동") { move(task, in: items, direction: 1) }
-                                } else { taskRow(task, now: now) }
                             }
                             if tab == .plans && !tomorrowPlans.isEmpty {
                                 VStack(alignment: .leading, spacing: 7) {
@@ -152,7 +156,9 @@ struct WidgetView: View {
                                     ForEach(tomorrowPlans.prefix(3)) { task in
                                         Text(task.title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                                     }
-                                    Button(tomorrowPlans.count > 3 ? "외 \(tomorrowPlans.count - 3)개 · 예정에서 보기" : "예정에서 보기") { tab = .upcoming }
+                                    Button(tomorrowPlans.count > 3 ? "외 \(tomorrowPlans.count - 3)개 · 예정에서 보기" : "예정에서 보기") {
+                                        calendarSelection = tomorrow; calendarMonth = tomorrow; tab = .upcoming
+                                    }
                                         .font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(tookBlue)
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                     .background(.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 12))
@@ -253,7 +259,7 @@ struct WidgetView: View {
                                 }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(maxHeight: 110)
+                    }.frame(height: min(CGFloat(result.events.count) * 42, 100))
                     Button("캘린더에 \(result.events.count)개 추가") { saveAIEvents(result.events) }
                         .font(.system(size: 11, weight: .semibold)).disabled(!calendarSync.authorized || calendarSync.writableCalendars.isEmpty)
                 }
@@ -266,7 +272,7 @@ struct WidgetView: View {
     private func submitInput() {
         if aiEnabled {
             aiMessage = nil
-            aiPlanner.analyze(title, reference: showOptions ? scheduledDate : Date())
+            aiPlanner.analyze(title, reference: Date(), defaultDate: inputDate)
         } else { addTask() }
     }
 
@@ -274,6 +280,11 @@ struct WidgetView: View {
         let target = calendarSync.writableCalendars.contains { $0.id == aiCalendarID } ? aiCalendarID : calendarSync.defaultWriteCalendarID
         do {
             let result = try calendarSync.createEvents(drafts, calendarID: target)
+            if let first = drafts.compactMap({ try? $0.dates().start }).min() {
+                calendarSelection = first; calendarMonth = first
+                let twoDaysLater = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: Date()))!
+                tab = Calendar.current.startOfDay(for: first) > twoDaysLater ? .upcoming : .plans
+            }
             title = ""
             aiPlanner.reset()
             aiMessage = result.savedToTook ? "캘린더와 Took에 \(result.count)개 추가했어요." : "캘린더에 추가했지만 Took 저장은 실패했어요. 다시 추가하지 말고 저장 파일을 확인해 주세요."
@@ -351,11 +362,18 @@ struct WidgetView: View {
     }
 
     private func addTask() {
-        if store.change("계획을 추가했어요", { try $0.add(title: title, scheduledDate: showOptions ? scheduledDate : Date(), repeatRule: repeatRule) }) {
-            tab = Calendar.current.startOfDay(for: showOptions ? scheduledDate : Date()) > Calendar.current.startOfDay(for: Date()) ? .upcoming : .plans
+        let date = inputDate
+        if store.change("계획을 추가했어요", { try $0.add(title: title, scheduledDate: date, repeatRule: repeatRule) }) {
+            calendarSelection = date
+            calendarMonth = calendarSelection
+            tab = Calendar.current.startOfDay(for: date) > Calendar.current.startOfDay(for: Date()) ? .upcoming : .plans
             title = ""; scheduledDate = Date(); repeatRule = .none; showOptions = false
             inputFocused = true
         }
+    }
+
+    private var inputDate: Date {
+        showOptions ? scheduledDate : tab == .upcoming ? calendarSelection : Date()
     }
 
     private func move(_ task: TaskItem, in items: [TaskItem], direction: Int) {

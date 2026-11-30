@@ -52,10 +52,10 @@ final class TaskStore: ObservableObject {
     }
 
     @discardableResult
-    func syncCalendarPlans(_ plans: [CalendarPlan], now: Date) -> Bool {
+    func syncCalendarPlans(_ plans: [CalendarPlan], now: Date, additionalWindow: DateInterval? = nil) -> Bool {
         guard let repository, !loadFailed else { return false }
         do {
-            let result = try repository.transaction { try $0.syncCalendarPlans(plans, now: now) }
+            let result = try repository.transaction { try $0.syncCalendarPlans(plans, now: now, additionalWindow: additionalWindow) }
             if document != result.after {
                 document = result.after
                 // 자동 동기화 직전에 있던 되돌리기로 최신 캘린더 내용을 덮어쓰지 않는다.

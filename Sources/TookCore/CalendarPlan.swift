@@ -36,10 +36,12 @@ public struct CalendarPlan: Codable, Equatable, Sendable {
 }
 
 extension TaskDocument {
-    public mutating func syncCalendarPlans(_ plans: [CalendarPlan], now: Date = Date(), calendar: Calendar = .current) throws {
+    public mutating func syncCalendarPlans(_ plans: [CalendarPlan], now: Date = Date(), calendar: Calendar = .current,
+                                          additionalWindow: DateInterval? = nil) throws {
         let window = CalendarPlan.window(from: now, calendar: calendar)
         var incoming: [String: CalendarPlan] = [:]
-        for plan in plans where plan.createdByTook == true || (plan.end > window.start && plan.start < window.end) {
+        for plan in plans where plan.createdByTook == true || (plan.end > window.start && plan.start < window.end)
+            || (additionalWindow.map { plan.end > $0.start && plan.start < $0.end } ?? false) {
             guard !plan.key.isEmpty, plan.end >= plan.start else { throw TaskError.invalidDocument }
             incoming[plan.key] = plan
         }
