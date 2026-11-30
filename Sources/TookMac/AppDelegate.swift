@@ -177,12 +177,85 @@ struct SettingsView: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var error: String?
     @State private var copiedInstallCommand = false
+    @AppStorage("settings.generalExpanded") private var generalExpanded = false
+    @AppStorage("settings.knockExpanded") private var knockExpanded = false
+    @AppStorage("settings.aiExpanded") private var aiExpanded = false
+    @AppStorage("settings.calendarExpanded") private var calendarExpanded = false
+    @AppStorage("settings.notificationsExpanded") private var notificationsExpanded = false
+    @AppStorage("settings.widgetExpanded") private var widgetExpanded = false
+
+    private var calendarSummary: String {
+        if !calendarSync.authorized { return "캘린더 접근 허용 필요" }
+        return calendarSync.selectedIDs.isEmpty ? "선택한 캘린더 없음" : "\(calendarSync.selectedIDs.count)개 캘린더 연결됨"
+    }
+
     var body: some View {
         ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Took Mac").font(.headline)
-            Text("필요할 때 열고, 평소에는 백그라운드에서 기다려요.").font(.caption).foregroundStyle(.secondary)
-            Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("설정").font(.system(size: 24, weight: .bold))
+                    Text("필요한 항목만 펼쳐서 확인하세요.").font(.caption).foregroundStyle(.secondary)
+                }.padding(.bottom, 12)
+                section("일반", symbol: "slider.horizontal.3",
+                        summary: launchAtLogin ? "로그인 시 자동 실행 켜짐" : "화면 모양 · 자동 실행", expanded: $generalExpanded) { generalOptions }
+                section("몸체 두드리기", symbol: "hand.tap",
+                        summary: preferences.knockEnabled ? "두 번 두드려 열고 숨기기 켜짐" : "꺼짐", expanded: $knockExpanded) { knockOptions }
+                section("AI 연결", symbol: "sparkles",
+                        summary: aiPlanner.loggingIn ? "브라우저에서 로그인 대기 중" : aiPlanner.connection.title,
+                        expanded: $aiExpanded) { aiOptions }
+                section("캘린더", symbol: "calendar", summary: calendarSummary, expanded: $calendarExpanded) { calendarOptions }
+                section("알림", symbol: "bell",
+                        summary: !calendarNotifications.enabled ? "꺼짐" : calendarNotifications.authorized ? "일정 이틀 전 알림 켜짐" : "알림 허용 필요",
+                        expanded: $notificationsExpanded) { notificationOptions }
+                section("위젯과 저장", symbol: "square.grid.2x2",
+                        summary: "바탕화면 위젯 · 이 맥에 저장", expanded: $widgetExpanded) { widgetOptions }
+            }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(width: 430, height: 680)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in aiPlanner.refreshConnection() }
+            .alert("설정을 변경하지 못했어요", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("확인") { error = nil }
+            } message: { Text(error ?? "") }
+    }
+
+    private func section<Content: View>(_ title: String, symbol: String, summary: String,
+                                       expanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        DisclosureGroup(isExpanded: expanded, content: content) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(.secondary).frame(width: 22)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(summary).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .disclosureGroupStyle(SettingsDisclosureStyle())
+        .padding(14)
+        .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.06)))
+    }
+
+    private var generalOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("화면 모양", selection: $preferences.appearance) {
+                Text("시스템 설정").tag("system")
+                Text("밝게").tag("light")
+                Text("어둡게").tag("dark")
+            }
+            Toggle("로그인할 때 자동으로 실행", isOn: $launchAtLogin)
+                .onChange(of: launchAtLogin) { _, value in
+                    do {
+                        if value { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+                    } catch {
+                        self.error = error.localizedDescription
+                        launchAtLogin = SMAppService.mainApp.status == .enabled
+                    }
+                }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var knockOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Toggle("몸체를 두 번 두드려 계획 열고 숨기기", isOn: $preferences.knockEnabled)
             if preferences.knockEnabled {
                 Text(motion.status).font(.caption).foregroundStyle(.secondary)
@@ -201,107 +274,120 @@ struct SettingsView: View {
                 Text("몸체 전체의 진동을 읽으므로 다른 위치의 두드림도 인식할 수 있어요.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Picker("화면 모양", selection: $preferences.appearance) {
-                Text("시스템 설정").tag("system")
-                Text("밝게").tag("light")
-                Text("어둡게").tag("dark")
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var aiOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 7) {
+                Circle().fill(aiPlanner.connection == .connected ? Color.green : Color.secondary).frame(width: 7, height: 7)
+                Text(aiPlanner.loggingIn ? "브라우저에서 로그인해 주세요" : aiPlanner.connection.title).font(.subheadline)
+                if aiPlanner.connectionBusy { ProgressView().controlSize(.small) }
             }
-            Toggle("로그인할 때 자동으로 실행", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, value in
-                    do {
-                        if value { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                        if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-                    } catch {
-                        self.error = error.localizedDescription
-                        launchAtLogin = SMAppService.mainApp.status == .enabled
-                    }
-                }
-            Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("AI 연결").font(.headline)
-                HStack(spacing: 7) {
-                    Circle().fill(aiPlanner.connection == .connected ? Color.green : Color.secondary).frame(width: 7, height: 7)
-                    Text(aiPlanner.loggingIn ? "브라우저에서 로그인해 주세요" : aiPlanner.connection.title).font(.subheadline)
-                    if aiPlanner.connectionBusy { ProgressView().controlSize(.small) }
-                }
-                if aiPlanner.connection == .missing {
-                    Text("AI 일정 정리는 이 맥의 Codex CLI를 사용해요. 설치 후 아래에서 연결을 다시 확인해 주세요.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Link("설치 안내", destination: URL(string: "https://developers.openai.com/codex/cli")!)
-                        Button(copiedInstallCommand ? "명령 복사됨" : "설치 명령 복사") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString("brew install --cask codex", forType: .string)
-                            copiedInstallCommand = true
-                        }
-                    }
-                    Text("Homebrew가 설치된 터미널에서 실행: brew install --cask codex")
-                        .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
-                }
+            if aiPlanner.connection == .missing {
+                Text("AI 일정 정리는 이 맥의 Codex CLI를 사용해요. 설치 후 아래에서 연결을 다시 확인해 주세요.")
+                    .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    if aiPlanner.loggingIn {
-                        Button("로그인 취소") { aiPlanner.cancelConnection(); aiPlanner.refreshConnection() }
-                    } else if aiPlanner.connection != .missing && aiPlanner.connection != .connected {
-                        Button("ChatGPT로 로그인") { aiPlanner.login() }.disabled(aiPlanner.connectionBusy)
+                    Link("설치 안내", destination: URL(string: "https://developers.openai.com/codex/cli")!)
+                    Button(copiedInstallCommand ? "명령 복사됨" : "설치 명령 복사") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString("brew install --cask codex", forType: .string)
+                        copiedInstallCommand = true
                     }
-                    Button("연결 다시 확인") { aiPlanner.refreshConnection() }.disabled(aiPlanner.connectionBusy)
                 }
-                if let message = aiPlanner.connectionMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
-                Text("연결 표시는 이 맥의 CLI 로그인 상태예요. AI 사용 가능 여부와 한도는 계정에 따라 달라요. AI를 끄면 연결 없이 계획을 입력할 수 있어요.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Homebrew가 설치된 터미널에서 실행: brew install --cask codex")
+                    .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("캘린더 · 앞으로 7일").font(.headline)
-                Text("구글·iCloud 등 가져올 캘린더를 선택하세요. 일주일 일정을 가져오고 이틀 전부터 계획에 표시해요.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if calendarSync.authorized {
-                    ForEach(calendarSync.calendars) { calendar in
-                        Toggle(isOn: Binding(get: { calendarSync.selectedIDs.contains(calendar.id) },
-                                             set: { calendarSync.select(calendar.id, enabled: $0) })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(calendar.title)
-                                Text(calendar.account).font(.caption).foregroundStyle(.secondary)
-                            }
+            HStack {
+                if aiPlanner.loggingIn {
+                    Button("로그인 취소") { aiPlanner.cancelConnection(); aiPlanner.refreshConnection() }
+                } else if aiPlanner.connection != .missing && aiPlanner.connection != .connected {
+                    Button("ChatGPT로 로그인") { aiPlanner.login() }.disabled(aiPlanner.connectionBusy)
+                }
+                Button("연결 다시 확인") { aiPlanner.refreshConnection() }.disabled(aiPlanner.connectionBusy)
+            }
+            if let message = aiPlanner.connectionMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+            Text("연결 표시는 이 맥의 CLI 로그인 상태예요. AI 사용 가능 여부와 한도는 계정에 따라 달라요. AI를 끄면 연결 없이 계획을 입력할 수 있어요.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var calendarOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("구글·iCloud 등 가져올 캘린더를 선택하세요. 일주일 일정을 가져오고 이틀 전부터 계획에 표시해요.")
+                .font(.caption).foregroundStyle(.secondary)
+            if calendarSync.authorized {
+                ForEach(calendarSync.calendars) { calendar in
+                    Toggle(isOn: Binding(get: { calendarSync.selectedIDs.contains(calendar.id) },
+                                         set: { calendarSync.select(calendar.id, enabled: $0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(calendar.title)
+                            Text(calendar.account).font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    Button("지금 새로고침") { calendarSync.refreshFromServer() }
-                    if let date = calendarSync.lastSynced {
-                        Text("최근 확인 \(date.formatted(date: .omitted, time: .shortened)) · 변경 감지 및 5분마다 갱신")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                }
+                Button("지금 새로고침") { calendarSync.refreshFromServer() }
+                if let date = calendarSync.lastSynced {
+                    Text("최근 확인 \(date.formatted(date: .omitted, time: .shortened)) · 변경 감지 및 5분마다 갱신")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Button(calendarSync.requesting ? "권한 확인 중…" : "캘린더 연결") { calendarSync.connect() }
+                    .disabled(calendarSync.requesting)
+            }
+            Text(calendarSync.status).font(.caption).foregroundStyle(.secondary)
+            if !calendarSync.selectedIDs.isEmpty {
+                Button("캘린더 선택 해제") { calendarSync.deselectAll() }
+            }
+            Text("완료 체크는 Took에만 반영돼요. 연동 일정을 삭제하면 원본 캘린더에서도 삭제됩니다.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var notificationOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("일정 이틀 전 알림", isOn: $calendarNotifications.enabled)
+            if calendarNotifications.enabled {
+                Text(calendarNotifications.status).font(.caption).foregroundStyle(.secondary)
+                if !calendarNotifications.authorized {
+                    Button("알림 허용") { calendarNotifications.requestAccess() }
+                        .disabled(calendarNotifications.requesting)
                 } else {
-                    Button(calendarSync.requesting ? "권한 확인 중…" : "캘린더 연결") { calendarSync.connect() }
-                        .disabled(calendarSync.requesting)
-                }
-                Text(calendarSync.status).font(.caption).foregroundStyle(.secondary)
-                if !calendarSync.selectedIDs.isEmpty {
-                    Button("캘린더 선택 해제") { calendarSync.deselectAll() }
-                }
-                Text("완료 체크는 Took에만 반영돼요. 연동 일정을 삭제하면 원본 캘린더에서도 삭제됩니다.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("일정 이틀 전 알림", isOn: $calendarNotifications.enabled)
-                if calendarNotifications.enabled {
-                    Text(calendarNotifications.status).font(.caption).foregroundStyle(.secondary)
-                    if !calendarNotifications.authorized {
-                        Button("알림 허용") { calendarNotifications.requestAccess() }
-                            .disabled(calendarNotifications.requesting)
-                    } else {
-                        Button("알림 테스트") { calendarNotifications.sendTest() }
-                    }
+                    Button("알림 테스트") { calendarNotifications.sendTest() }
                 }
             }
-            Divider()
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var widgetOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Text("바탕화면 우클릭 → 위젯 편집 → Took Mac에서 계획 위젯을 추가할 수 있어요.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("계획은 이 맥에 저장되며 원본 Took 앱과는 연결되지 않아요.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("저장 폴더 열기") { store.openDataFolder() }
-        }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
-        }.frame(width: 430, height: 680)
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in aiPlanner.refreshConnection() }
-            .alert("설정을 변경하지 못했어요", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("확인") { error = nil }
-            } message: { Text(error ?? "") }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct SettingsDisclosureStyle: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    configuration.label
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary).rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityValue(configuration.isExpanded ? "펼쳐짐" : "접힘")
+            if configuration.isExpanded {
+                Divider().padding(.vertical, 12)
+                configuration.content
+            }
+        }
     }
 }
