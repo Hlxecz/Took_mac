@@ -1,13 +1,12 @@
 import SwiftUI
 import TookCore
 
-private let tookBlue = Color(red: 0.97, green: 0.51, blue: 0.43)
-
 struct WidgetView: View {
     @ObservedObject var store: TaskStore
     @ObservedObject var preferences: WidgetPreferences
     @ObservedObject var calendarSync: CalendarSync
     @ObservedObject var aiPlanner: AIPlanner
+    private var accent: Color { Color(red: store.accentColor.red, green: store.accentColor.green, blue: store.accentColor.blue) }
     let showSettings: () -> Void
     @State private var tab: TaskTab = .plans
     @State private var title = ""
@@ -36,12 +35,12 @@ struct WidgetView: View {
             ZStack {
                 // 배경 화면과 창 포커스에 상관없이 같은 색을 사용한다.
                 colorScheme == .dark ? Color(white: 0.118) : Color(white: 0.97)
-                LinearGradient(colors: [tookBlue.opacity(0.09), .clear], startPoint: .top, endPoint: .center)
+                LinearGradient(colors: [accent.opacity(0.09), .clear], startPoint: .top, endPoint: .center)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(LinearGradient(colors: [.white.opacity(0.36), .white.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-        .tint(tookBlue)
+        .tint(accent)
         .onChange(of: title) { _, _ in aiPlanner.reset(); if !title.isEmpty { aiMessage = nil } }
         .onChange(of: aiEnabled) { _, _ in aiPlanner.reset(); aiMessage = nil }
         .confirmationDialog("모든 기록을 비울까요?", isPresented: $confirmClearHistory, titleVisibility: .visible) {
@@ -103,8 +102,8 @@ struct WidgetView: View {
                         Text(item.rawValue).font(.system(size: 12, weight: tab == item ? .semibold : .medium))
                             .frame(maxWidth: .infinity).padding(.vertical, 9)
                             .contentShape(Rectangle())
-                            .background(tab == item ? tookBlue.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(tab == item ? tookBlue : .secondary)
+                            .background(tab == item ? accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .foregroundStyle(tab == item ? accent : .secondary)
                     }.buttonStyle(.plain).accessibilityAddTraits(tab == item ? .isSelected : [])
                 }
             }.padding(.horizontal, 20).padding(.bottom, 12)
@@ -127,7 +126,7 @@ struct WidgetView: View {
                     Button("저장 폴더 열기") { store.openDataFolder() }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if tab == .upcoming {
-                UpcomingCalendarView(tasks: store.document.tasks, month: $calendarMonth, selection: $calendarSelection) { task in
+                UpcomingCalendarView(tasks: store.document.tasks, month: $calendarMonth, selection: $calendarSelection, accent: accent) { task in
                     taskRow(task, now: now)
                 }
                 .onAppear { calendarSync.showMonth(calendarMonth) }
@@ -175,7 +174,7 @@ struct WidgetView: View {
                                     Button(tomorrowPlans.count > 3 ? "외 \(tomorrowPlans.count - 3)개 · 예정에서 보기" : "예정에서 보기") {
                                         calendarSelection = tomorrow; calendarMonth = tomorrow; tab = .upcoming
                                     }
-                                        .font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(tookBlue)
+                                        .font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(accent)
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                     .background(.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 12))
                                     .padding(.top, 16)
@@ -192,7 +191,7 @@ struct WidgetView: View {
                         Text(notice).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                         Spacer(minLength: 0)
                         if store.undoDocument != nil {
-                            Button("되돌리기") { animate { store.undo() } }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(tookBlue)
+                            Button("되돌리기") { animate { store.undo() } }.font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(accent)
                         }
                         Button { store.dismissNotice() } label: { Image(systemName: "xmark").font(.system(size: 9)).frame(width: 20, height: 20) }.buttonStyle(.plain).accessibilityLabel("알림 닫기")
                     }
@@ -213,21 +212,21 @@ struct WidgetView: View {
                     Button { aiEnabled.toggle() } label: {
                         Text("AI").font(.system(size: 11, weight: .bold))
                             .frame(width: 32, height: 28)
-                            .background(aiEnabled ? tookBlue : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .background(aiEnabled ? accent : .clear, in: RoundedRectangle(cornerRadius: 7))
                             .foregroundStyle(aiEnabled ? .white : .secondary)
                     }.buttonStyle(.plain).accessibilityLabel("AI 일정 정리").accessibilityValue(aiEnabled ? "켬" : "끔")
                         .help(aiEnabled ? "AI 모드 끄기" : "AI 모드 켜기")
                     Button { showOptions.toggle() } label: {
                         Image(systemName: showOptions || repeatRule != .none ? "calendar.badge.clock" : "calendar").frame(width: 25, height: 28)
-                    }.buttonStyle(.plain).foregroundStyle(showOptions ? tookBlue : .secondary).help("날짜와 반복 설정").accessibilityLabel("날짜와 반복 설정")
+                    }.buttonStyle(.plain).foregroundStyle(showOptions ? accent : .secondary).help("날짜와 반복 설정").accessibilityLabel("날짜와 반복 설정")
                     Button(action: submitInput) {
                         Image(systemName: "plus").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 28, height: 28).background(tookBlue, in: RoundedRectangle(cornerRadius: 8))
+                            .frame(width: 28, height: 28).background(accent, in: RoundedRectangle(cornerRadius: 8))
                     }.buttonStyle(.plain).disabled(aiPlanner.busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel(aiEnabled ? "AI로 일정 정리" : "계획 추가")
                 }.padding(.horizontal, 12).padding(.vertical, 8)
                     .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(inputFocused ? tookBlue.opacity(0.5) : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(inputFocused ? accent.opacity(0.5) : .clear))
                     .disabled(store.loadFailed)
             }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 16)
         }
@@ -238,7 +237,7 @@ struct WidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("날짜·시간을 AI가 정리해요", systemImage: "sparkles")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(tookBlue)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
                 Spacer()
                 if aiPlanner.busy {
                     ProgressView().controlSize(.small)
@@ -357,7 +356,7 @@ struct WidgetView: View {
     private func historyRow(_ record: ActivityRecord) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: record.kind == .completed ? "checkmark.circle.fill" : "trash")
-                .foregroundStyle(record.kind == .completed ? tookBlue.opacity(0.6) : .secondary).frame(width: 24, height: 23)
+                .foregroundStyle(record.kind == .completed ? accent.opacity(0.6) : .secondary).frame(width: 24, height: 23)
             VStack(alignment: .leading, spacing: 4) {
                 Text(record.task.title).font(.system(size: 13)).strikethrough(record.kind == .completed).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("\(record.date.formatted(.dateTime.month().day().hour().minute().locale(Locale(identifier: "ko_KR")))) · \(record.kind == .completed ? "완료" : "휴지통")")
@@ -367,7 +366,7 @@ struct WidgetView: View {
                 if record.calendarDeleted == true { calendarRestoration = record }
                 else { restoreLinkedRecord(record) }
             }
-                .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(tookBlue).padding(.top, 4)
+                .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(accent).padding(.top, 4)
                 .accessibilityLabel("\(record.task.title) 복원")
         }.padding(.vertical, 12)
     }
@@ -384,8 +383,8 @@ struct WidgetView: View {
 
     private func emptyState(symbol: String, title: String, detail: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 25, weight: .light)).foregroundStyle(tookBlue.opacity(0.7))
-                .frame(width: 58, height: 58).background(tookBlue.opacity(0.055), in: Circle())
+            Image(systemName: symbol).font(.system(size: 25, weight: .light)).foregroundStyle(accent.opacity(0.7))
+                .frame(width: 58, height: 58).background(accent.opacity(0.055), in: Circle())
             Text(title).font(.system(size: 14, weight: .semibold))
             Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity).padding(.vertical, 38)

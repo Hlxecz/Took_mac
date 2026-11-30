@@ -7,6 +7,7 @@ struct TookEntry: TimelineEntry {
     let tasks: [TaskItem]
     var tomorrowPlans: [TaskItem] = []
     var error: String? = nil
+    var accentColor: AccentColor = .coral
 }
 
 struct TookProvider: TimelineProvider {
@@ -33,7 +34,9 @@ struct TookProvider: TimelineProvider {
 
     private func entry(for date: Date, document: TaskDocument) -> TookEntry {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: date)!
-        return TookEntry(date: date, tasks: document.pending(on: date), tomorrowPlans: document.scheduled(on: tomorrow))
+        let colorURL = try? SharedTaskStorage.repository().fileURL.deletingLastPathComponent().appendingPathComponent("accent.json")
+        let color = colorURL.map { AccentColor.load(from: $0) } ?? .coral
+        return TookEntry(date: date, tasks: document.pending(on: date), tomorrowPlans: document.scheduled(on: tomorrow), accentColor: color)
     }
 
     private func read() -> TookEntry {
@@ -45,7 +48,7 @@ struct TookProvider: TimelineProvider {
 struct TookWidgetView: View {
     let entry: TookEntry
     @Environment(\.widgetFamily) private var family
-    private let accent = Color(red: 0.97, green: 0.51, blue: 0.43)
+    private var accent: Color { Color(red: entry.accentColor.red, green: entry.accentColor.green, blue: entry.accentColor.blue) }
     private var limit: Int { family == .systemSmall ? (entry.tomorrowPlans.isEmpty ? 3 : 2) : family == .systemMedium ? 3 : 8 }
 
     var body: some View {

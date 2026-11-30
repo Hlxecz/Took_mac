@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import ServiceManagement
+import TookCore
 
 @MainActor
 final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
@@ -177,6 +178,7 @@ struct SettingsView: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var error: String?
     @State private var copiedInstallCommand = false
+    @State private var accentHex = ""
     @AppStorage("settings.generalExpanded") private var generalExpanded = false
     @AppStorage("settings.knockExpanded") private var knockExpanded = false
     @AppStorage("settings.aiExpanded") private var aiExpanded = false
@@ -211,6 +213,7 @@ struct SettingsView: View {
                         summary: "바탕화면 위젯 · 이 맥에 저장", expanded: $widgetExpanded) { widgetOptions }
             }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
         }.frame(width: 430, height: 680)
+            .tint(Color(red: store.accentColor.red, green: store.accentColor.green, blue: store.accentColor.blue))
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in aiPlanner.refreshConnection() }
             .alert("설정을 변경하지 못했어요", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("확인") { error = nil }
@@ -241,6 +244,33 @@ struct SettingsView: View {
                 Text("밝게").tag("light")
                 Text("어둡게").tag("dark")
             }
+            ColorPicker("포인트 색상", selection: Binding<Color>(
+                get: { Color(red: store.accentColor.red, green: store.accentColor.green, blue: store.accentColor.blue) },
+                set: { value in
+                    guard let color = NSColor(value).usingColorSpace(.sRGB) else { return }
+                    let hex = String(format: "#%02X%02X%02X", Int((color.redComponent * 255).rounded()),
+                                     Int((color.greenComponent * 255).rounded()), Int((color.blueComponent * 255).rounded()))
+                    guard let accent = AccentColor(hex: hex) else { return }
+                    do { try store.setAccentColor(accent) } catch { self.error = error.localizedDescription }
+                }), supportsOpacity: false)
+            HStack {
+                TextField("#RRGGBB", text: $accentHex)
+                    .textFieldStyle(.roundedBorder).font(.caption.monospaced()).frame(width: 105)
+                    .accessibilityLabel("포인트 색상 코드")
+                    .onChange(of: accentHex) { _, hex in
+                        guard let color = AccentColor(hex: hex) else { return }
+                        do { try store.setAccentColor(color) } catch { self.error = error.localizedDescription }
+                    }
+                    .onSubmit {
+                        if AccentColor(hex: accentHex) == nil { error = "#2357CF처럼 여섯 자리 RGB 색상 코드를 입력해 주세요." }
+                    }
+                Spacer()
+                Button("기본 코랄색") {
+                    do { try store.setAccentColor(.coral) } catch { self.error = error.localizedDescription }
+                }.disabled(store.accentColor == .coral)
+            }
+            Text("앱·달력·위젯의 포인트 색상에 적용돼요. 위젯 반영 시점은 macOS가 관리해요.")
+                .font(.caption).foregroundStyle(.secondary)
             Toggle("로그인할 때 자동으로 실행", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { _, value in
                     do {
@@ -252,6 +282,8 @@ struct SettingsView: View {
                     }
                 }
         }.frame(maxWidth: .infinity, alignment: .leading)
+            .onAppear { accentHex = store.accentColor.hex }
+            .onChange(of: store.accentColor) { _, color in accentHex = color.hex }
     }
 
     private var knockOptions: some View {

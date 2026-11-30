@@ -6,9 +6,9 @@ struct UpcomingCalendarView<Row: View>: View {
     let tasks: [TaskItem]
     @Binding var month: Date
     @Binding var selection: Date
+    let accent: Color
     let row: (TaskItem) -> Row
     private let calendar = Calendar.current
-    private let accent = Color(red: 0.97, green: 0.51, blue: 0.43)
 
     var body: some View {
         GeometryReader { geometry in

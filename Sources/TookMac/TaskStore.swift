@@ -6,6 +6,8 @@ import WidgetKit
 @MainActor
 final class TaskStore: ObservableObject {
     @Published private(set) var document = TaskDocument()
+    @Published private(set) var accentColor = AccentColor.coral
+    private var accentReload: Task<Void, Never>?
     @Published private(set) var undoDocument: TaskDocument?
     @Published private(set) var notice: String?
     @Published var error: String?
@@ -20,9 +22,24 @@ final class TaskStore: ObservableObject {
             loadFailed = true
             self.error = error.localizedDescription
         }
-        if repository != nil { reload() }
+        if let repository {
+            accentColor = AccentColor.load(from: repository.fileURL.deletingLastPathComponent().appendingPathComponent("accent.json"))
+            reload()
+        }
         refreshSubscription = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.refresh() }
+    }
+
+    func setAccentColor(_ color: AccentColor) throws {
+        guard let repository else { throw TaskError.sharedContainerUnavailable }
+        guard color != accentColor else { return }
+        try color.save(to: repository.fileURL.deletingLastPathComponent().appendingPathComponent("accent.json"))
+        accentColor = color
+        accentReload?.cancel()
+        accentReload = Task {
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            WidgetCenter.shared.reloadTimelines(ofKind: SharedTaskStorage.widgetKind)
+        }
     }
 
     func reload() {
