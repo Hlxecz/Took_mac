@@ -7,6 +7,7 @@ struct CalendarChoice: Identifiable {
     let id: String
     let title: String
     let account: String
+    let writable: Bool
 }
 
 @MainActor
@@ -20,6 +21,14 @@ final class CalendarSync: ObservableObject {
     private let events = EKEventStore()
     private let store: TaskStore
     private var subscriptions = Set<AnyCancellable>()
+    var writableCalendars: [CalendarChoice] { calendars.filter(\.writable) }
+    var defaultWriteCalendarID: String {
+        let preferred = UserDefaults.standard.string(forKey: "aiCalendarID")
+        return writableCalendars.first { $0.id == preferred }?.id
+            ?? writableCalendars.first { selectedIDs.contains($0.id) }?.id
+            ?? writableCalendars.first { $0.id == events.defaultCalendarForNewEvents?.calendarIdentifier }?.id
+            ?? writableCalendars.first?.id ?? ""
+    }
 
     init(store: TaskStore) {
         self.store = store
@@ -75,7 +84,7 @@ final class CalendarSync: ObservableObject {
         }
         let available = events.calendars(for: .event)
         calendars = available.sorted { ($0.source.title, $0.title) < ($1.source.title, $1.title) }
-            .map { CalendarChoice(id: $0.calendarIdentifier, title: $0.title, account: $0.source.title) }
+            .map { CalendarChoice(id: $0.calendarIdentifier, title: $0.title, account: $0.source.title, writable: $0.allowsContentModifications) }
         let selected = available.filter { selectedIDs.contains($0.calendarIdentifier) }
         // 계정 동기화가 잠깐 끊겨도 캐시된 일정을 비우지 않는다.
         guard selectedIDs.isEmpty || Set(selected.map(\.calendarIdentifier)) == selectedIDs else {
@@ -85,21 +94,83 @@ final class CalendarSync: ObservableObject {
         let now = Date()
         let window = CalendarPlan.window(from: now)
         let matching = selected.isEmpty ? [] : events.events(matching: events.predicateForEvents(withStart: window.start, end: window.end, calendars: selected))
-        let plans = matching.filter { event in
+        let existingPins = store.document.tasks.compactMap(\.calendarPlan).filter { $0.createdByTook == true }
+        let pinnedKeys = Set(existingPins.map(\.key))
+        var plans = matching.filter { event in
             event.status != .canceled && !(event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false)
         }.map { event in
-            // 반복 일정은 원래 회차 날짜를 키에 넣어 각 회차를 따로 완료한다.
-            let identity = event.calendarItemExternalIdentifier ?? event.calendarItemIdentifier
-            let occurrence = event.occurrenceDate ?? event.startDate!
-            let key = "\(event.calendar.calendarIdentifier)|\(identity)|\(event.hasRecurrenceRules || event.isDetached ? String(occurrence.timeIntervalSince1970) : "single")"
-            let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return CalendarPlan(key: key, title: title.isEmpty ? "제목 없는 일정" : String(title.prefix(300)),
-                                calendarTitle: event.calendar.title, start: event.startDate, end: event.endDate,
-                                isAllDay: event.isAllDay)
+            let snapshot = snapshot(event)
+            return pinnedKeys.contains(snapshot.key) ? self.snapshot(event, createdByTook: true) : snapshot
+        }
+        for pin in existingPins where !plans.contains(where: { $0.key == pin.key }) {
+            guard let calendarID = pin.calendarID, selectedIDs.contains(calendarID) else { continue }
+            if let eventID = pin.eventIdentifier, let event = events.event(withIdentifier: eventID) {
+                if event.status != .canceled { plans.append(snapshot(event, createdByTook: true)) }
+            } else {
+                // 직접 만든 계획은 계정 동기화 중 ID 조회가 빠져도 완료할 때까지 보존한다.
+                plans.append(pin)
+            }
         }
         if store.syncCalendarPlans(plans, now: now) {
             lastSynced = now
             status = selected.isEmpty ? "가져올 캘린더를 선택해 주세요." : "오늘부터 7일 일정 \(plans.count)개를 확인했어요."
         } else { status = "일정을 저장하지 못했어요. 계획 화면의 오류를 확인해 주세요." }
+    }
+
+    func createEvents(_ drafts: [AIEventDraft], calendarID: String) throws -> (count: Int, savedToTook: Bool) {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw CalendarWriteError.permission }
+        guard !store.loadFailed else { throw CalendarWriteError.storage }
+        guard let calendar = events.calendar(withIdentifier: calendarID), calendar.allowsContentModifications else {
+            throw CalendarWriteError.calendar
+        }
+        guard !drafts.isEmpty, drafts.count <= 20 else { throw AIPlanError.invalidResult }
+        let dates = try drafts.map { try $0.dates() }
+        var created: [EKEvent] = []
+        do {
+            for (draft, dates) in zip(drafts, dates) {
+                let event = EKEvent(eventStore: events)
+                event.calendar = calendar
+                event.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                event.startDate = dates.start
+                event.endDate = dates.end
+                event.isAllDay = draft.allDay
+                event.timeZone = draft.allDay ? nil : .current
+                try events.save(event, span: .thisEvent, commit: false)
+                created.append(event)
+            }
+            try events.commit()
+        } catch { events.reset(); throw error }
+        selectedIDs.insert(calendarID)
+        UserDefaults.standard.set(selectedIDs.sorted(), forKey: "calendarIDs")
+        UserDefaults.standard.set(calendarID, forKey: "aiCalendarID")
+        let plans = created.map { snapshot($0, createdByTook: true) }
+        let saved = store.change("AI가 정리한 일정 \(plans.count)개를 추가했어요", allowsUndo: false) {
+            try $0.addCalendarPlans(plans)
+        }
+        // 캘린더 저장 성공 후 로컬 저장 실패를 재시도로 오인해 중복 등록하지 않게 결과를 구분한다.
+        if saved { refresh() }
+        return (created.count, saved)
+    }
+
+    private func snapshot(_ event: EKEvent, createdByTook: Bool = false) -> CalendarPlan {
+        let identity = event.calendarItemExternalIdentifier ?? event.calendarItemIdentifier
+        let occurrence = event.occurrenceDate ?? event.startDate!
+        let key = "\(event.calendar.calendarIdentifier)|\(identity)|\(event.hasRecurrenceRules || event.isDetached ? String(occurrence.timeIntervalSince1970) : "single")"
+        let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return CalendarPlan(key: key, title: title.isEmpty ? "제목 없는 일정" : String(title.prefix(300)),
+                            calendarTitle: event.calendar.title, start: event.startDate, end: event.endDate,
+                            isAllDay: event.isAllDay, calendarID: event.calendar.calendarIdentifier,
+                            eventIdentifier: event.eventIdentifier, createdByTook: createdByTook ? true : nil)
+    }
+}
+
+enum CalendarWriteError: LocalizedError {
+    case permission, calendar, storage
+    var errorDescription: String? {
+        switch self {
+        case .permission: "캘린더 연결에서 접근을 먼저 허용해 주세요."
+        case .calendar: "일정을 추가할 수 있는 캘린더를 선택해 주세요."
+        case .storage: "Took 저장 파일을 확인한 뒤 다시 시도해 주세요."
+        }
     }
 }

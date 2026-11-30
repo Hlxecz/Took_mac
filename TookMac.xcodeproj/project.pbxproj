@@ -14,6 +14,7 @@
 		4FC23AE7C49794C8E03C2E40 /* TookWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3E3E92812B8382C45549B440 /* TookWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		716E947A3C4BD900C03B783F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 309CFD29211FDCE94063CEAE /* main.swift */; };
 		803AE1E17973AD619A3B7C02 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AFE79E04F4DDA878541560D /* AppDelegate.swift */; };
+		8C7D4B876F04E3230E2A46FF /* AIPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 439B1FCD23D418F81A63E946 /* AIPlanner.swift */; };
 		968898F3B27F29F263D1F9D5 /* TookWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4D9B1CB4CEA077C021E1C48 /* TookWidgets.swift */; };
 		BDBF58EDE6AAB1BC30F52311 /* CompleteTaskIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81ED0319A78E3A4AF365040 /* CompleteTaskIntent.swift */; };
 		CB2B4A99935F1E58C3295FC2 /* TaskStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4723210C5E4D20E8FCA7C275 /* TaskStore.swift */; };
@@ -51,6 +52,7 @@
 		27712235FE056CF6C50249C6 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 		309CFD29211FDCE94063CEAE /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		3E3E92812B8382C45549B440 /* TookWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TookWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		439B1FCD23D418F81A63E946 /* AIPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIPlanner.swift; sourceTree = "<group>"; };
 		4723210C5E4D20E8FCA7C275 /* TaskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskStore.swift; sourceTree = "<group>"; };
 		479160254CE97C1586FAA4B6 /* MotionMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionMonitor.swift; sourceTree = "<group>"; };
 		7B58B57B34539E584B9F63A8 /* CalendarSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSync.swift; sourceTree = "<group>"; };
@@ -86,6 +88,7 @@
 		1C64169CA93C5EC4CA34A7F7 /* TookMac */ = {
 			isa = PBXGroup;
 			children = (
+				439B1FCD23D418F81A63E946 /* AIPlanner.swift */,
 				9AFE79E04F4DDA878541560D /* AppDelegate.swift */,
 				F3603D727CC4852A6B0FC045 /* CalendarNotifications.swift */,
 				7B58B57B34539E584B9F63A8 /* CalendarSync.swift */,
@@ -252,6 +255,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8C7D4B876F04E3230E2A46FF /* AIPlanner.swift in Sources */,
 				803AE1E17973AD619A3B7C02 /* AppDelegate.swift in Sources */,
 				EE606DEEBA2D34827988B1DF /* CalendarNotifications.swift in Sources */,
 				2C1D6A17F7499845EF766601 /* CalendarSync.swift in Sources */,

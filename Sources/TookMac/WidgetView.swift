@@ -7,6 +7,7 @@ struct WidgetView: View {
     @ObservedObject var store: TaskStore
     @ObservedObject var preferences: WidgetPreferences
     @ObservedObject var calendarSync: CalendarSync
+    @ObservedObject var aiPlanner: AIPlanner
     let showSettings: () -> Void
     @State private var tab: TaskTab = .plans
     @State private var title = ""
@@ -15,6 +16,9 @@ struct WidgetView: View {
     @State private var showOptions = false
     @State private var editingTask: TaskItem?
     @State private var confirmClearHistory = false
+    @State private var aiEnabled = false
+    @State private var aiCalendarID = ""
+    @State private var aiMessage: String?
     @FocusState private var inputFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -34,6 +38,8 @@ struct WidgetView: View {
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(LinearGradient(colors: [.white.opacity(0.36), .white.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing)))
         .tint(tookBlue)
+        .onChange(of: title) { _, _ in aiPlanner.reset(); if !title.isEmpty { aiMessage = nil } }
+        .onChange(of: aiEnabled) { _, _ in aiPlanner.reset(); aiMessage = nil }
         .confirmationDialog("모든 기록을 비울까요?", isPresented: $confirmClearHistory, titleVisibility: .visible) {
             Button("기록 비우기", role: .destructive) {
                 _ = store.change("기록을 비웠어요", allowsUndo: false) { $0.clearHistory() }
@@ -158,6 +164,7 @@ struct WidgetView: View {
             }
 
             VStack(spacing: 10) {
+                if aiEnabled { aiInputDetails }
                 if let notice = store.notice {
                     HStack(spacing: 6) {
                         Text(notice).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -172,22 +179,30 @@ struct WidgetView: View {
                     HStack {
                         DatePicker("날짜", selection: $scheduledDate, displayedComponents: .date).labelsHidden().datePickerStyle(.field).accessibilityLabel("계획 날짜")
                         Spacer()
-                        Picker("반복", selection: $repeatRule) {
+                        if !aiEnabled { Picker("반복", selection: $repeatRule) {
                             ForEach(RepeatRule.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }.labelsHidden().frame(width: 115)
+                        }.labelsHidden().frame(width: 115) }
                     }.font(.system(size: 11))
                 }
                 HStack(spacing: 7) {
                     TextField("새로운 계획", text: $title)
                         .textFieldStyle(.plain).font(.system(size: 13)).focused($inputFocused)
-                        .onSubmit(addTask).accessibilityLabel("새 계획")
+                        .onSubmit(submitInput).accessibilityLabel("새 계획")
+                    Button { aiEnabled.toggle() } label: {
+                        Text("AI").font(.system(size: 11, weight: .bold))
+                            .frame(width: 32, height: 28)
+                            .background(aiEnabled ? tookBlue : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .foregroundStyle(aiEnabled ? .white : .secondary)
+                    }.buttonStyle(.plain).accessibilityLabel("AI 일정 정리").accessibilityValue(aiEnabled ? "켬" : "끔")
+                        .help(aiEnabled ? "AI 모드 끄기" : "AI 모드 켜기")
                     Button { showOptions.toggle() } label: {
                         Image(systemName: showOptions || repeatRule != .none ? "calendar.badge.clock" : "calendar").frame(width: 25, height: 28)
                     }.buttonStyle(.plain).foregroundStyle(showOptions ? tookBlue : .secondary).help("날짜와 반복 설정").accessibilityLabel("날짜와 반복 설정")
-                    Button(action: addTask) {
+                    Button(action: submitInput) {
                         Image(systemName: "plus").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                             .frame(width: 28, height: 28).background(tookBlue, in: RoundedRectangle(cornerRadius: 8))
-                    }.buttonStyle(.plain).disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("계획 추가")
+                    }.buttonStyle(.plain).disabled(aiPlanner.busy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityLabel(aiEnabled ? "AI로 일정 정리" : "계획 추가")
                 }.padding(.horizontal, 12).padding(.vertical, 8)
                     .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(inputFocused ? tookBlue.opacity(0.5) : .clear))
@@ -195,6 +210,74 @@ struct WidgetView: View {
             }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 16)
         }
         .frame(minWidth: 330, minHeight: 400)
+    }
+
+    private var aiInputDetails: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("날짜·시간을 AI가 정리해요", systemImage: "sparkles")
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(tookBlue)
+                Spacer()
+                if aiPlanner.busy {
+                    ProgressView().controlSize(.small)
+                    Button("중단") { aiPlanner.reset() }.font(.system(size: 11)).buttonStyle(.plain)
+                }
+            }
+            if !calendarSync.authorized {
+                Button("캘린더 연결") { calendarSync.connect() }.font(.system(size: 11))
+            } else if calendarSync.writableCalendars.isEmpty {
+                Text("일정을 추가할 수 있는 캘린더가 없어요.").font(.system(size: 11)).foregroundStyle(.secondary)
+            } else {
+                Picker("저장할 캘린더", selection: Binding(get: {
+                    calendarSync.writableCalendars.contains { $0.id == aiCalendarID } ? aiCalendarID : calendarSync.defaultWriteCalendarID
+                }, set: { aiCalendarID = $0 })) {
+                    ForEach(calendarSync.writableCalendars) { calendar in
+                        Text("\(calendar.title) (\(calendar.account))").tag(calendar.id)
+                    }
+                }.font(.system(size: 11))
+            }
+            if let result = aiPlanner.result {
+                if !result.question.isEmpty {
+                    Text(result.question).font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 7) {
+                            ForEach(result.events) { event in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(event.title).font(.system(size: 12, weight: .medium))
+                                    if let dates = try? event.dates() {
+                                        Text(dates.start.formatted(date: .abbreviated, time: event.allDay ? .omitted : .shortened)
+                                             + (event.allDay ? " · 종일" : " ~ " + dates.end.formatted(date: .omitted, time: .shortened)))
+                                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 110)
+                    Button("캘린더에 \(result.events.count)개 추가") { saveAIEvents(result.events) }
+                        .font(.system(size: 11, weight: .semibold)).disabled(!calendarSync.authorized || calendarSync.writableCalendars.isEmpty)
+                }
+            }
+            if let error = aiPlanner.error { Text(error).font(.system(size: 11)).foregroundStyle(.red) }
+            if let message = aiMessage { Text(message).font(.system(size: 11)).foregroundStyle(.secondary) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func submitInput() {
+        if aiEnabled {
+            aiMessage = nil
+            aiPlanner.analyze(title, reference: showOptions ? scheduledDate : Date())
+        } else { addTask() }
+    }
+
+    private func saveAIEvents(_ drafts: [AIEventDraft]) {
+        let target = calendarSync.writableCalendars.contains { $0.id == aiCalendarID } ? aiCalendarID : calendarSync.defaultWriteCalendarID
+        do {
+            let result = try calendarSync.createEvents(drafts, calendarID: target)
+            title = ""
+            aiPlanner.reset()
+            aiMessage = result.savedToTook ? "캘린더와 Took에 \(result.count)개 추가했어요." : "캘린더에 추가했지만 Took 저장은 실패했어요. 다시 추가하지 말고 저장 파일을 확인해 주세요."
+        } catch { aiMessage = error.localizedDescription }
     }
 
     private func taskRow(_ task: TaskItem, now: Date) -> some View {

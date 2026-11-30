@@ -7,14 +7,21 @@ public struct CalendarPlan: Codable, Equatable, Sendable {
     public let start: Date
     public let end: Date
     public let isAllDay: Bool
+    public let calendarID: String?
+    public let eventIdentifier: String?
+    public let createdByTook: Bool?
 
-    public init(key: String, title: String, calendarTitle: String, start: Date, end: Date, isAllDay: Bool) {
+    public init(key: String, title: String, calendarTitle: String, start: Date, end: Date, isAllDay: Bool,
+                calendarID: String? = nil, eventIdentifier: String? = nil, createdByTook: Bool? = nil) {
         self.key = key
         self.title = title
         self.calendarTitle = calendarTitle
         self.start = start
         self.end = end
         self.isAllDay = isAllDay
+        self.calendarID = calendarID
+        self.eventIdentifier = eventIdentifier
+        self.createdByTook = createdByTook
     }
 
     public static func window(from date: Date, calendar: Calendar = .current) -> DateInterval {
@@ -32,7 +39,7 @@ extension TaskDocument {
     public mutating func syncCalendarPlans(_ plans: [CalendarPlan], now: Date = Date(), calendar: Calendar = .current) throws {
         let window = CalendarPlan.window(from: now, calendar: calendar)
         var incoming: [String: CalendarPlan] = [:]
-        for plan in plans where plan.end > window.start && plan.start < window.end {
+        for plan in plans where plan.createdByTook == true || (plan.end > window.start && plan.start < window.end) {
             guard !plan.key.isEmpty, plan.end >= plan.start else { throw TaskError.invalidDocument }
             incoming[plan.key] = plan
         }
@@ -43,16 +50,25 @@ extension TaskDocument {
         }
         for plan in incoming.values.sorted(by: { $0.start == $1.start ? $0.key < $1.key : $0.start < $1.start }) {
             guard suppressedCalendarPlans?[plan.key] == nil else { continue }
-            if let index = tasks.firstIndex(where: { $0.calendarPlan?.key == plan.key }) {
-                tasks[index].title = plan.title
-                tasks[index].scheduledDate = plan.start
-                tasks[index].calendarPlan = plan
-            } else {
-                var task = TaskItem(title: plan.title, scheduledDate: plan.start, createdAt: now)
-                task.calendarPlan = plan
-                tasks.append(task)
-            }
+            upsertCalendarPlan(plan, now: now)
         }
         try validate()
+    }
+
+    public mutating func addCalendarPlans(_ plans: [CalendarPlan], now: Date = Date()) throws {
+        for plan in plans { upsertCalendarPlan(plan, now: now) }
+        try validate()
+    }
+
+    private mutating func upsertCalendarPlan(_ plan: CalendarPlan, now: Date) {
+        if let index = tasks.firstIndex(where: { $0.calendarPlan?.key == plan.key }) {
+            tasks[index].title = plan.title
+            tasks[index].scheduledDate = plan.start
+            tasks[index].calendarPlan = plan
+        } else {
+            var task = TaskItem(title: plan.title, scheduledDate: plan.start, createdAt: now)
+            task.calendarPlan = plan
+            tasks.append(task)
+        }
     }
 }

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = TaskStore()
     private lazy var calendarSync = CalendarSync(store: store)
     private lazy var calendarNotifications = CalendarNotifications(store: store)
+    private let aiPlanner = AIPlanner()
     let preferences = WidgetPreferences()
     let motion = MotionMonitor()
     private var mainWindow: NSWindow!
@@ -77,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindow.level = .floating
         mainWindow.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         mainWindow.minSize = NSSize(width: 400, height: 520)
-        mainWindow.contentView = FirstClickHostingView(rootView: WidgetView(store: store, preferences: preferences, calendarSync: calendarSync,
+        mainWindow.contentView = FirstClickHostingView(rootView: WidgetView(store: store, preferences: preferences, calendarSync: calendarSync, aiPlanner: aiPlanner,
             showSettings: { [weak self] in self?.openSettings() })
             .onExitCommand { [weak self] in self?.hideWindows() })
         mainWindow.setFrameAutosaveName("TookMainWindow")
@@ -156,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidResignActive(_ notification: Notification) {
         if !CommandLine.arguments.contains("--show-plans") && !calendarSync.requesting && !calendarNotifications.requesting { hideWindows() }
     }
-    func applicationWillTerminate(_ notification: Notification) { motion.stop() }
+    func applicationWillTerminate(_ notification: Notification) { motion.stop(); aiPlanner.reset() }
     @objc private func quit() { NSApp.terminate(nil) }
     func application(_ application: NSApplication, open urls: [URL]) {
         guard urls.contains(where: { $0.scheme == "tookmac" }) else { return }
