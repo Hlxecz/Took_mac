@@ -142,13 +142,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.title = "Took Mac 설정"
             window.isReleasedWhenClosed = false
             window.level = .floating
-            window.contentView = FirstClickHostingView(rootView: SettingsView(preferences: preferences, store: store, motion: motion, calendarSync: calendarSync, calendarNotifications: calendarNotifications)
+            window.contentView = FirstClickHostingView(rootView: SettingsView(preferences: preferences, store: store, motion: motion, calendarSync: calendarSync, calendarNotifications: calendarNotifications, aiPlanner: aiPlanner)
                 .onExitCommand { [weak self] in self?.hideWindows() })
             window.center()
             settingsWindow = window
         }
         calendarSync.refresh()
         calendarNotifications.refresh()
+        aiPlanner.refreshConnection()
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         mainWindow.orderOut(nil)
@@ -157,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidResignActive(_ notification: Notification) {
         if !CommandLine.arguments.contains("--show-plans") && !calendarSync.requesting && !calendarNotifications.requesting { hideWindows() }
     }
-    func applicationWillTerminate(_ notification: Notification) { motion.stop(); aiPlanner.reset() }
+    func applicationWillTerminate(_ notification: Notification) { motion.stop(); aiPlanner.reset(); aiPlanner.cancelConnection() }
     @objc private func quit() { NSApp.terminate(nil) }
     func application(_ application: NSApplication, open urls: [URL]) {
         guard urls.contains(where: { $0.scheme == "tookmac" }) else { return }
@@ -172,8 +173,10 @@ struct SettingsView: View {
     @ObservedObject var motion: MotionMonitor
     @ObservedObject var calendarSync: CalendarSync
     @ObservedObject var calendarNotifications: CalendarNotifications
+    @ObservedObject var aiPlanner: AIPlanner
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var error: String?
+    @State private var copiedInstallCommand = false
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 18) {
@@ -213,6 +216,40 @@ struct SettingsView: View {
                         launchAtLogin = SMAppService.mainApp.status == .enabled
                     }
                 }
+            Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                Text("AI 연결").font(.headline)
+                HStack(spacing: 7) {
+                    Circle().fill(aiPlanner.connection == .connected ? Color.green : Color.secondary).frame(width: 7, height: 7)
+                    Text(aiPlanner.loggingIn ? "브라우저에서 로그인해 주세요" : aiPlanner.connection.title).font(.subheadline)
+                    if aiPlanner.connectionBusy { ProgressView().controlSize(.small) }
+                }
+                if aiPlanner.connection == .missing {
+                    Text("AI 일정 정리는 이 맥의 Codex CLI를 사용해요. 설치 후 아래에서 연결을 다시 확인해 주세요.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Link("설치 안내", destination: URL(string: "https://developers.openai.com/codex/cli")!)
+                        Button(copiedInstallCommand ? "명령 복사됨" : "설치 명령 복사") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("brew install --cask codex", forType: .string)
+                            copiedInstallCommand = true
+                        }
+                    }
+                    Text("Homebrew가 설치된 터미널에서 실행: brew install --cask codex")
+                        .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                HStack {
+                    if aiPlanner.loggingIn {
+                        Button("로그인 취소") { aiPlanner.cancelConnection(); aiPlanner.refreshConnection() }
+                    } else if aiPlanner.connection != .missing && aiPlanner.connection != .connected {
+                        Button("ChatGPT로 로그인") { aiPlanner.login() }.disabled(aiPlanner.connectionBusy)
+                    }
+                    Button("연결 다시 확인") { aiPlanner.refreshConnection() }.disabled(aiPlanner.connectionBusy)
+                }
+                if let message = aiPlanner.connectionMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+                Text("연결 표시는 이 맥의 CLI 로그인 상태예요. AI 사용 가능 여부와 한도는 계정에 따라 달라요. AI를 끄면 연결 없이 계획을 입력할 수 있어요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 Text("캘린더 · 앞으로 7일").font(.headline)
@@ -262,6 +299,7 @@ struct SettingsView: View {
             Button("저장 폴더 열기") { store.openDataFolder() }
         }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }.frame(width: 430, height: 680)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in aiPlanner.refreshConnection() }
             .alert("설정을 변경하지 못했어요", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("확인") { error = nil }
             } message: { Text(error ?? "") }

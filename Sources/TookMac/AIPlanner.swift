@@ -7,6 +7,106 @@ final class AIPlanner: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var result: AIPlanResult?
     @Published private(set) var error: String?
+    enum Connection {
+        case checking, missing, loggedOut, connected, unavailable
+        var title: String {
+            switch self {
+            case .checking: "연결 확인 중…"
+            case .missing: "Codex CLI 미설치"
+            case .loggedOut: "로그인 필요"
+            case .connected: "Codex CLI 연결됨"
+            case .unavailable: "연결을 확인하지 못했어요"
+            }
+        }
+    }
+    @Published private(set) var connection = Connection.checking
+    @Published private(set) var connectionBusy = false
+    @Published private(set) var loggingIn = false
+    @Published private(set) var connectionMessage: String?
+    private var connectionProcess: Process?
+    private var connectionAttempt = UUID()
+    private var connectionTimeout: Task<Void, Never>?
+
+    private var executable: String? {
+        let paths = [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/codex").path,
+                     "/opt/homebrew/bin/codex", "/usr/local/bin/codex"] +
+            (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map { String($0) + "/codex" }
+        return paths.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    private func environment(for executable: String) -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = [URL(fileURLWithPath: executable).deletingLastPathComponent().path,
+                               "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].joined(separator: ":")
+        return environment
+    }
+
+    func refreshConnection() {
+        guard !connectionBusy else { return }
+        runConnection(login: false)
+    }
+
+    func login() {
+        guard !connectionBusy else { return }
+        runConnection(login: true)
+    }
+
+    func cancelConnection() {
+        connectionAttempt = UUID()
+        connectionTimeout?.cancel()
+        if let connectionProcess, connectionProcess.isRunning { connectionProcess.terminate() }
+        connectionProcess = nil
+        connectionBusy = false
+        loggingIn = false
+    }
+
+    private func runConnection(login: Bool) {
+        connectionMessage = nil
+        guard let executable else { connection = .missing; return }
+        let id = UUID()
+        connectionAttempt = id
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: executable)
+        child.arguments = login ? ["login"] : ["login", "status"]
+        child.environment = environment(for: executable)
+        child.currentDirectoryURL = FileManager.default.temporaryDirectory
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        child.terminationHandler = { [weak self] terminated in
+            let status = terminated.terminationStatus
+            Task { @MainActor [weak self] in
+                guard let self, self.connectionAttempt == id else { return }
+                self.connectionTimeout?.cancel()
+                self.connectionProcess = nil
+                self.connectionBusy = false
+                self.loggingIn = false
+                if login {
+                    self.refreshConnection()
+                    if status != 0 { self.connectionMessage = "로그인을 완료하지 못했어요. 다시 시도해 주세요." }
+                } else { self.connection = status == 0 ? .connected : status == 1 ? .loggedOut : .unavailable }
+            }
+        }
+        do {
+            connectionProcess = child
+            connectionBusy = true
+            loggingIn = login
+            if !login { connection = .checking }
+            try child.run()
+            connectionTimeout = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(login ? 300 : 10)) } catch { return }
+                guard let self, self.connectionAttempt == id else { return }
+                self.cancelConnection()
+                self.connection = .unavailable
+                self.connectionMessage = login ? "로그인 대기 시간이 지났어요. 다시 로그인해 주세요." : "확인 시간이 길어졌어요. 다시 확인해 주세요."
+            }
+        } catch {
+            cancelConnection()
+            connection = .unavailable
+            connectionMessage = "Codex CLI를 실행하지 못했어요. 설치 상태를 확인해 주세요."
+        }
+    }
+
     private var process: Process?
     private var attempt = UUID()
     private var timeout: Task<Void, Never>?
@@ -29,10 +129,9 @@ final class AIPlanner: ObservableObject {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return }
         guard input.count <= 6000 else { error = "한 번에 6,000자까지 정리할 수 있어요."; return }
-        let candidates = [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/codex").path,
-                          "/opt/homebrew/bin/codex", "/usr/local/bin/codex"]
-        guard let executable = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            error = "Codex CLI를 찾지 못했어요. 터미널에서 Codex를 설치하고 로그인해 주세요."
+        guard let executable else {
+            connection = .missing
+            error = "Codex CLI를 찾지 못했어요. 설정의 AI 연결에서 설치하고 로그인해 주세요."
             return
         }
         let id = attempt
@@ -59,10 +158,7 @@ final class AIPlanner: ObservableObject {
                                "-c", "approval_policy=\"never\"", "-c", "model_reasoning_effort=\"low\"",
                                "--output-schema", schemaURL.path, "--output-last-message", outputURL.path,
                                "--color", "never", "-"]
-            var environment = ProcessInfo.processInfo.environment
-            environment["PATH"] = [URL(fileURLWithPath: executable).deletingLastPathComponent().path,
-                                   "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].joined(separator: ":")
-            child.environment = environment
+            child.environment = environment(for: executable)
             child.standardInput = inputHandle
             child.standardOutput = logHandle
             child.standardError = logHandle
@@ -78,7 +174,8 @@ final class AIPlanner: ObservableObject {
                     self.workDirectory = nil
                     self.busy = false
                     if status != 0 {
-                        self.error = "AI가 응답하지 못했어요. 터미널의 Codex 로그인 상태를 확인한 뒤 다시 시도해 주세요."
+                        self.error = "AI가 응답하지 못했어요. 설정의 AI 연결 상태를 확인한 뒤 다시 시도해 주세요."
+                        self.refreshConnection()
                         return
                     }
                     do { self.result = try AIPlanResult.decode(Data(contentsOf: outputURL)) }

@@ -25,6 +25,17 @@ if CommandLine.arguments.contains("--widget-check") {
     exit(finished ? 0 : 1)
 }
 
+if CommandLine.arguments.contains("--ai-connection-check") {
+    let planner = AIPlanner()
+    planner.refreshConnection()
+    let deadline = Date().addingTimeInterval(12)
+    while planner.connectionBusy && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+    print(planner.connection.title)
+    let connected = planner.connection == .connected
+    planner.cancelConnection()
+    exit(connected ? 0 : 1)
+}
+
 if let flag = CommandLine.arguments.firstIndex(of: "--motion-check") {
     let seconds = flag + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[flag + 1]) ?? 3 : 3
     let motion = MotionMonitor()
