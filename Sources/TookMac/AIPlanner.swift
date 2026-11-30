@@ -53,6 +53,8 @@ final class AIPlanner: ObservableObject {
             child.executableURL = URL(fileURLWithPath: executable)
             child.currentDirectoryURL = directory
             child.arguments = ["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check",
+                               "--model", "gpt-6-luna", "--enable", "skip_host_skill_discovery",
+                               "--disable", "plugins", "--disable", "multi_agent", "-c", "project_doc_max_bytes=0",
                                "--sandbox", "read-only", "--disable", "shell_tool", "-c", "web_search=\"disabled\"",
                                "-c", "approval_policy=\"never\"", "-c", "model_reasoning_effort=\"low\"",
                                "--output-schema", schemaURL.path, "--output-last-message", outputURL.path,
