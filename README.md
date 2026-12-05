@@ -151,7 +151,3 @@ GitHub에 푸시하면 테스트·빌드 결과가 Actions에 보관됩니다. �
 이 앱은 원본 iOS Took의 단순한 사용 흐름을 참고해 새로 구현한 독립 프로젝트입니다. 원본의 코드·자산을 사용하지 않으며 원본 Took 앱과 데이터가 연결되지 않습니다.
 
 </details>
-
-## 개발과 문서
-
-[개발·빌드·진단](docs/DEVELOPMENT.md) · [변경 내역](CHANGELOG.md) · [기여·한글 커밋 규칙](CONTRIBUTING.md) · [이미지 촬영 기록](docs/BRAND.md) · [참고한 README 10개 비교](docs/README-REFERENCES.md)
