@@ -47,6 +47,11 @@ public struct TaskItem: Codable, Identifiable, Equatable, Sendable {
         let available = calendarPlan.map { calendar.date(byAdding: .day, value: -2, to: $0.start)! } ?? scheduledDate
         return calendar.startOfDay(for: available) <= calendar.startOfDay(for: date)
     }
+
+    public func hasEnded(on date: Date, calendar: Calendar = .current) -> Bool {
+        if let plan = calendarPlan { return plan.end <= date }
+        return calendar.startOfDay(for: scheduledDate) < calendar.startOfDay(for: date)
+    }
 }
 
 public struct ActivityRecord: Codable, Identifiable, Equatable, Sendable {
@@ -93,7 +98,13 @@ public struct TaskDocument: Codable, Equatable, Sendable {
     }
 
     public func pending(on date: Date, calendar: Calendar = .current) -> [TaskItem] {
-        tasks.filter { $0.isReady(on: date, calendar: calendar) }
+        tasks.filter { $0.isReady(on: date, calendar: calendar) && !$0.hasEnded(on: date, calendar: calendar) }
+    }
+
+    public func planTimelineDates(from date: Date, calendar: Calendar = .current) -> [Date] {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date))!
+        let endings = tasks.compactMap { $0.calendarPlan?.end }.filter { $0 > date && $0 < tomorrow }
+        return Array(Set([date, tomorrow] + endings)).sorted()
     }
 
     public func upcoming(after date: Date, calendar: Calendar = .current) -> [TaskItem] {

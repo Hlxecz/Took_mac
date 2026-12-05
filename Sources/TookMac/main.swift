@@ -9,7 +9,7 @@ if CommandLine.arguments.contains("--widget-check") {
             let repository = try SharedTaskStorage.repository()
             let document = try repository.load()
             print("저장 파일: \(repository.fileURL.path)")
-            print("활성 계획: \(document.tasks.count), 기록: \(document.history.count)")
+            print("저장된 항목: \(document.tasks.count), 계획에 표시: \(document.pending(on: Date()).count), 기록: \(document.history.count)")
             if #available(macOS 15.0, *) {
                 let widgets = try await WidgetCenter.shared.currentConfigurations()
                 print("바탕화면·알림 센터 위젯: \(widgets.count)")

@@ -154,7 +154,7 @@ struct WidgetView: View {
                             let items = pending
                             if items.isEmpty {
                                 emptyState(symbol: "checkmark", title: "남은 계획이 없어요",
-                                           detail: "새 계획을 적어 보세요. 완료할 때까지 여기에 남아요.")
+                                           detail: "새 계획을 적어 보세요. 지난 날짜의 계획은 예정 달력에서 확인할 수 있어요.")
                             }
                             ForEach(items) { task in
                                 taskRow(task, now: now)

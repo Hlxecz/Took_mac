@@ -21,10 +21,9 @@ struct TookProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TookEntry>) -> Void) {
         let now = Date()
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))!
         do {
             let doc = try SharedTaskStorage.repository().load()
-            let entries = [entry(for: now, document: doc), entry(for: tomorrow, document: doc)]
+            let entries = doc.planTimelineDates(from: now).map { entry(for: $0, document: doc) }
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
         } catch {
             completion(Timeline(entries: [TookEntry(date: now, tasks: [], error: "앱에서 공유 저장소를 확인해 주세요")],
@@ -107,7 +106,7 @@ struct TookWidgets: Widget {
             TookWidgetView(entry: entry)
         }
         .configurationDisplayName("Took Mac")
-        .description("계획을 바로 보고 체크하세요. 완료할 때까지 남아 있어요.")
+        .description("계획을 바로 보고 체크하세요. 지난 날짜와 종료된 일정은 자동으로 숨겨요.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .containerBackgroundRemovable(true)
     }
