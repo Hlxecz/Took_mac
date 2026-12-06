@@ -5,10 +5,8 @@ public struct ScheduleNotice: Identifiable, Sendable {
     public let dayOffset: Int
     public let items: [TaskItem]
     public var id: Date { date }
-    public var shortTitle: String { dayOffset == 0 ? "오늘" : dayOffset == 1 ? "내일" : "모레" }
-    public var title: String {
-        "\(shortTitle)\(dayOffset == 2 ? "는" : "은") 이런 일정이 잡혀 있습니다"
-    }
+    public var shortTitle: String { dayOffset == 0 ? "오늘" : "내일" }
+    public var title: String { "\(shortTitle)은 이런 일정이 잡혀 있습니다" }
 }
 
 extension TaskDocument {
@@ -18,7 +16,7 @@ extension TaskDocument {
 
     public func scheduleNotices(on date: Date, calendar: Calendar = .current) -> [ScheduleNotice] {
         let today = calendar.startOfDay(for: date)
-        return (0...2).compactMap { offset in
+        return (0...1).compactMap { offset in
             let day = calendar.date(byAdding: .day, value: offset, to: today)!
             let items = tasks.filter { item in
                 if let plan = item.calendarPlan {

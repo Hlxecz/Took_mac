@@ -48,7 +48,7 @@ struct TookWidgetView: View {
     @Environment(\.widgetFamily) private var family
     private var accent: Color { Color(red: entry.accentColor.red, green: entry.accentColor.green, blue: entry.accentColor.blue) }
     private var limit: Int { entry.scheduleNotices.isEmpty ? (family == .systemLarge ? 8 : 3) : (family == .systemLarge ? 6 : 2) }
-    private var noticeLimit: Int { family == .systemSmall ? 1 : family == .systemMedium ? 2 : 3 }
+    private var noticeLimit: Int { family == .systemSmall ? 1 : 2 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -29,7 +29,7 @@ final class ScheduleNoticeTests: XCTestCase {
         XCTAssertNil(doc.suppressedCalendarPlans)
     }
 
-    func testNoticesGroupTodayTomorrowAndDayAfterWithoutChangingData() throws {
+    func testNoticesGroupOnlyTodayAndTomorrowWithoutChangingData() throws {
         var doc = TaskDocument()
         let plans = [
             plan("진행 중", start: "2026-12-05T09:00:00+09:00", end: "2026-12-07T09:00:00+09:00"),
@@ -42,10 +42,11 @@ final class ScheduleNoticeTests: XCTestCase {
         try doc.addCalendarPlans(plans, now: now)
         let before = doc
         let notices = doc.scheduleNotices(on: now, calendar: calendar)
-        XCTAssertEqual(notices.map(\.dayOffset), [0, 1, 2])
-        XCTAssertEqual(notices.map { $0.items.map(\.title) }, [["진행 중", "오늘"], ["내일"], ["모레 AI"]])
-        XCTAssertEqual(notices.last?.title, "모레는 이런 일정이 잡혀 있습니다")
-        XCTAssertEqual(Set(notices.map(\.id)).count, 3)
+        XCTAssertEqual(notices.map(\.dayOffset), [0, 1])
+        XCTAssertEqual(notices.map { $0.items.map(\.title) }, [["진행 중", "오늘"], ["내일"]])
+        XCTAssertEqual(notices.last?.title, "내일은 이런 일정이 잡혀 있습니다")
+        XCTAssertEqual(Set(notices.map(\.id)).count, 2)
+        XCTAssertEqual(doc.scheduled(on: date("2026-12-08T00:00:00+09:00"), calendar: calendar).map(\.title), ["모레 AI"])
         XCTAssertEqual(doc.scheduled(on: now, calendar: calendar).count, 2)
         XCTAssertEqual(doc, before)
     }
@@ -99,8 +100,8 @@ final class ScheduleNoticeTests: XCTestCase {
             plan("다음 날", start: "2026-11-02T12:00:00-05:00", end: "2026-11-02T13:00:00-05:00")
         ], now: start)
         let notices = doc.scheduleNotices(on: start, calendar: dst)
-        XCTAssertEqual(notices.map(\.dayOffset), [1, 2])
-        XCTAssertEqual(notices.map(\.date), [date("2026-11-01T00:00:00-04:00"), date("2026-11-02T00:00:00-05:00")])
-        XCTAssertEqual(notices.map { $0.items.map(\.title) }, [["시계 변경 뒤"], ["다음 날"]])
+        XCTAssertEqual(notices.map(\.dayOffset), [1])
+        XCTAssertEqual(notices.map(\.date), [date("2026-11-01T00:00:00-04:00")])
+        XCTAssertEqual(notices.map { $0.items.map(\.title) }, [["시계 변경 뒤"]])
     }
 }
