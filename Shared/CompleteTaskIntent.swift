@@ -14,7 +14,10 @@ struct CompleteTaskIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         guard let id = UUID(uuidString: taskID) else { return .result() }
         let repository = try SharedTaskStorage.repository()
-        _ = try repository.transaction { $0.complete(id: id) }
+        _ = try repository.transaction { document in
+            guard document.tasks.contains(where: { $0.id == id && $0.calendarPlan == nil }) else { return }
+            document.complete(id: id)
+        }
         WidgetCenter.shared.reloadTimelines(ofKind: SharedTaskStorage.widgetKind)
         return .result()
     }

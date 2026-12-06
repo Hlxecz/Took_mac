@@ -77,9 +77,8 @@ struct WidgetView: View {
     }
 
     private func content(now: Date) -> some View {
-        let pending = store.document.pending(on: now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))!
-        let tomorrowPlans = store.document.scheduled(on: tomorrow)
+        let pending = store.document.manualPlans(on: now)
+        let notices = store.document.scheduleNotices(on: now)
         let trashed = store.document.history.filter { $0.kind == .deleted }.count
         let historyCount = store.document.history.count
         return VStack(spacing: 0) {
@@ -152,7 +151,10 @@ struct WidgetView: View {
                             ForEach(store.document.history) { record in historyRow(record) }
                         } else {
                             let items = pending
-                            if items.isEmpty {
+                            if items.isEmpty && !notices.isEmpty {
+                                Text("직접 적은 계획이 없어요").font(.system(size: 12)).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
+                            } else if items.isEmpty {
                                 emptyState(symbol: "checkmark", title: "남은 계획이 없어요",
                                            detail: "새 계획을 적어 보세요. 지난 날짜의 계획은 예정 달력에서 확인할 수 있어요.")
                             }
@@ -167,17 +169,25 @@ struct WidgetView: View {
                                         .accessibilityAction(named: "위로 이동") { move(task, in: items, direction: -1) }
                                         .accessibilityAction(named: "아래로 이동") { move(task, in: items, direction: 1) }
                             }
-                            if tab == .plans && !tomorrowPlans.isEmpty {
-                                VStack(alignment: .leading, spacing: 7) {
-                                    Label("내일은 이런 계획이 잡혀 있습니다", systemImage: "calendar")
+                            ForEach(notices) { notice in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Label(notice.title, systemImage: "calendar")
                                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                                    ForEach(tomorrowPlans.prefix(3)) { task in
-                                        Text(task.title).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                                    ForEach(notice.items.prefix(3)) { task in
+                                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                            if let plan = task.calendarPlan {
+                                                Text(plan.isAllDay ? "종일" : plan.start.formatted(date: .omitted, time: .shortened))
+                                                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                                            }
+                                            Text(task.title).font(.system(size: 11)).lineLimit(2)
+                                        }
                                     }
-                                    Button(tomorrowPlans.count > 3 ? "외 \(tomorrowPlans.count - 3)개 · 예정에서 보기" : "예정에서 보기") {
-                                        calendarSelection = tomorrow; calendarMonth = tomorrow; tab = .upcoming
+                                    Button(notice.items.count > 3 ? "외 \(notice.items.count - 3)개 · 예정에서 보기" : "예정에서 보기") {
+                                        calendarSelection = notice.items.first?.scheduledDate ?? notice.date
+                                        calendarMonth = calendarSelection; tab = .upcoming
                                     }
-                                        .font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(accent)
+                                    .font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(accent)
+                                    .accessibilityLabel("\(notice.shortTitle) 일정 예정에서 보기")
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                                     .background(.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 12))
                                     .padding(.top, 16)
@@ -311,12 +321,17 @@ struct WidgetView: View {
 
     private func taskRow(_ task: TaskItem, now: Date) -> some View {
         HStack(alignment: .top, spacing: 11) {
-            Button {
-                animate { _ = store.change("계획을 완료했어요") { $0.complete(id: task.id) } }
-            } label: {
-                Image(systemName: "circle").font(.system(size: 22, weight: .light)).foregroundStyle(.secondary.opacity(0.6)).frame(width: 24, height: 25)
-            }.buttonStyle(.plain).accessibilityLabel("\(task.title) 완료")
-                .disabled(!task.isReady(on: now))
+            if task.calendarPlan == nil {
+                Button {
+                    animate { _ = store.change("계획을 완료했어요") { $0.complete(id: task.id) } }
+                } label: {
+                    Image(systemName: "circle").font(.system(size: 22, weight: .light)).foregroundStyle(.secondary.opacity(0.6)).frame(width: 24, height: 25)
+                }.buttonStyle(.plain).accessibilityLabel("\(task.title) 완료")
+                    .disabled(!task.isReady(on: now))
+            } else {
+                Image(systemName: "calendar").font(.system(size: 18)).foregroundStyle(.secondary)
+                    .frame(width: 24, height: 25).accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 5) {
                 Text(task.title).font(.system(size: 14, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                 if let plan = task.calendarPlan {

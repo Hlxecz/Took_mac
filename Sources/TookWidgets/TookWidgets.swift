@@ -5,7 +5,7 @@ import TookCore
 struct TookEntry: TimelineEntry {
     let date: Date
     let tasks: [TaskItem]
-    var tomorrowPlans: [TaskItem] = []
+    var scheduleNotices: [ScheduleNotice] = []
     var error: String? = nil
     var accentColor: AccentColor = .coral
 }
@@ -32,10 +32,9 @@ struct TookProvider: TimelineProvider {
     }
 
     private func entry(for date: Date, document: TaskDocument) -> TookEntry {
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: date)!
         let colorURL = try? SharedTaskStorage.repository().fileURL.deletingLastPathComponent().appendingPathComponent("accent.json")
         let color = colorURL.map { AccentColor.load(from: $0) } ?? .coral
-        return TookEntry(date: date, tasks: document.pending(on: date), tomorrowPlans: document.scheduled(on: tomorrow), accentColor: color)
+        return TookEntry(date: date, tasks: document.manualPlans(on: date), scheduleNotices: document.scheduleNotices(on: date), accentColor: color)
     }
 
     private func read() -> TookEntry {
@@ -48,7 +47,8 @@ struct TookWidgetView: View {
     let entry: TookEntry
     @Environment(\.widgetFamily) private var family
     private var accent: Color { Color(red: entry.accentColor.red, green: entry.accentColor.green, blue: entry.accentColor.blue) }
-    private var limit: Int { family == .systemSmall ? (entry.tomorrowPlans.isEmpty ? 3 : 2) : family == .systemMedium ? 3 : 8 }
+    private var limit: Int { entry.scheduleNotices.isEmpty ? (family == .systemLarge ? 8 : 3) : (family == .systemLarge ? 6 : 2) }
+    private var noticeLimit: Int { family == .systemSmall ? 1 : family == .systemMedium ? 2 : 3 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -65,8 +65,9 @@ struct TookWidgetView: View {
             } else if entry.tasks.isEmpty {
                 Spacer(minLength: 0)
                 HStack(spacing: 7) {
-                    Image(systemName: "checkmark").foregroundStyle(accent)
-                    Text("남은 계획이 없어요").font(.system(size: 12)).foregroundStyle(.secondary)
+                    if entry.scheduleNotices.isEmpty { Image(systemName: "checkmark").foregroundStyle(accent) }
+                    Text(entry.scheduleNotices.isEmpty ? "남은 계획이 없어요" : "직접 적은 계획이 없어요")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             } else {
@@ -74,10 +75,6 @@ struct TookWidgetView: View {
                     Button(intent: CompleteTaskIntent(taskID: task.id.uuidString)) {
                         HStack(spacing: 8) {
                             Image(systemName: "circle").font(.system(size: 19, weight: .light)).foregroundStyle(.secondary)
-                            if let plan = task.calendarPlan {
-                                Text(plan.start.formatted(.dateTime.month().day()) + (plan.isAllDay ? " 종일" : " " + plan.start.formatted(date: .omitted, time: .shortened)))
-                                    .font(.system(size: 10)).foregroundStyle(.secondary)
-                            }
                             Text(task.title).font(.system(size: family == .systemSmall ? 12 : 14, weight: .medium))
                                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         }.contentShape(Rectangle())
@@ -89,9 +86,16 @@ struct TookWidgetView: View {
                 Link("외 \(entry.tasks.count - limit)개 · 앱에서 보기", destination: URL(string: "tookmac://list")!)
                     .font(.system(size: 10)).foregroundStyle(.secondary)
             }
-            if let tomorrow = entry.tomorrowPlans.first {
-                Text("내일: \(tomorrow.title)\(entry.tomorrowPlans.count > 1 ? " 외 \(entry.tomorrowPlans.count - 1)개" : "")")
-                    .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+            ForEach(entry.scheduleNotices.prefix(noticeLimit)) { notice in
+                if let first = notice.items.first {
+                    Text("\(notice.shortTitle): \(first.title)\(notice.items.count > 1 ? " 외 \(notice.items.count - 1)개" : "")")
+                        .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            if entry.scheduleNotices.count > noticeLimit {
+                let remaining = entry.scheduleNotices.dropFirst(noticeLimit).reduce(0) { $0 + $1.items.count }
+                Link("외 \(remaining)개 일정 · 앱에서 보기", destination: URL(string: "tookmac://list")!)
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
         .containerBackground(for: .widget) { Color.clear }
@@ -106,7 +110,7 @@ struct TookWidgets: Widget {
             TookWidgetView(entry: entry)
         }
         .configurationDisplayName("Took Mac")
-        .description("계획을 바로 보고 체크하세요. 지난 날짜와 종료된 일정은 자동으로 숨겨요.")
+        .description("직접 적은 계획은 체크하고, 다가오는 캘린더 일정은 하단에서 확인하세요.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .containerBackgroundRemovable(true)
     }
