@@ -29,14 +29,14 @@ final class PlanVisibilityTests: XCTestCase {
         XCTAssertTrue(doc.history.isEmpty)
     }
 
-    func testManualPlansHideAfterTheirDayAndTomorrowBecomesVisible() throws {
+    func testManualPlansRemainAfterTheirDayAndTomorrowJoinsTheList() throws {
         let today = date("2026-12-05T00:00:00+09:00")
         let tomorrow = date("2026-12-06T00:00:00+09:00")
         var doc = TaskDocument()
-        let old = try doc.add(title: "오늘까지 보일 계획", scheduledDate: today)
+        let old = try doc.add(title: "끝낼 때까지 남을 계획", scheduledDate: today)
         let next = try doc.add(title: "내일 계획", scheduledDate: tomorrow)
         XCTAssertEqual(doc.pending(on: tomorrow.addingTimeInterval(-1), calendar: calendar).map(\.id), [old])
-        XCTAssertEqual(doc.pending(on: tomorrow, calendar: calendar).map(\.id), [next])
+        XCTAssertEqual(doc.pending(on: tomorrow, calendar: calendar).map(\.id), [old, next])
         XCTAssertEqual(doc.scheduled(on: today, calendar: calendar).map(\.id), [old])
         XCTAssertEqual(doc.tasks.count, 2)
     }
@@ -51,10 +51,10 @@ final class PlanVisibilityTests: XCTestCase {
         XCTAssertTrue(doc.pending(on: end, calendar: calendar).isEmpty)
     }
 
-    func testLegacyFileHidesPastPlansWithoutChangingStoredContents() throws {
+    func testLegacyFileKeepsPastPlansVisibleWithoutChangingStoredContents() throws {
         let data = Data(#"{"version":1,"tasks":[{"id":"00000000-0000-0000-0000-000000000001","title":"기존 계획","scheduledDate":0,"repeatRule":"none","createdAt":0}],"history":[]}"#.utf8)
         let doc = try JSONDecoder().decode(TaskDocument.self, from: data)
-        XCTAssertTrue(doc.pending(on: date("2026-12-05T12:00:00+09:00"), calendar: calendar).isEmpty)
+        XCTAssertEqual(doc.manualPlans(on: date("2026-12-05T12:00:00+09:00"), calendar: calendar).map(\.title), ["기존 계획"])
         XCTAssertEqual(doc.scheduled(on: Date(timeIntervalSinceReferenceDate: 0), calendar: calendar).count, 1)
         let loaded = try JSONDecoder().decode(TaskDocument.self, from: JSONEncoder().encode(doc))
         XCTAssertEqual(loaded, doc)

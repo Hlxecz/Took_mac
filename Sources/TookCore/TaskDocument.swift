@@ -50,7 +50,8 @@ public struct TaskItem: Codable, Identifiable, Equatable, Sendable {
 
     public func hasEnded(on date: Date, calendar: Calendar = .current) -> Bool {
         if let plan = calendarPlan { return plan.end <= date }
-        return calendar.startOfDay(for: scheduledDate) < calendar.startOfDay(for: date)
+        // 직접 적은 계획은 날짜가 지나도 완료할 때까지 남긴다.
+        return false
     }
 }
 

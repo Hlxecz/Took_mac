@@ -156,7 +156,7 @@ struct WidgetView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 18)
                             } else if items.isEmpty {
                                 emptyState(symbol: "checkmark", title: "남은 계획이 없어요",
-                                           detail: "새 계획을 적어 보세요. 지난 날짜의 계획은 예정 달력에서 확인할 수 있어요.")
+                                           detail: "새 계획을 적어 보세요. 직접 적은 계획은 완료할 때까지 남아 있어요.")
                             }
                             ForEach(items) { task in
                                 taskRow(task, now: now)

@@ -61,18 +61,23 @@ final class ScheduleNoticeTests: XCTestCase {
         XCTAssertTrue(doc.scheduleNotices(on: tomorrow, calendar: calendar).isEmpty)
     }
 
-    func testManualPlanDatePolicyRemainsUnchanged() throws {
+    func testOverdueManualPlansRemainUntilCompletedAndFuturePlansWait() throws {
         let past = date("2026-12-01T00:00:00+09:00")
         var doc = TaskDocument()
         let old = try doc.add(title: "지난 날짜 계획", scheduledDate: past)
         let today = try doc.add(title: "오늘 계획", scheduledDate: now)
         let tomorrow = date("2026-12-07T00:00:00+09:00")
         let future = try doc.add(title: "내일 계획", scheduledDate: tomorrow)
-        XCTAssertEqual(doc.manualPlans(on: now, calendar: calendar).map(\.id), [today])
-        XCTAssertEqual(doc.manualPlans(on: tomorrow, calendar: calendar).map(\.id), [future])
+        let before = doc
+        XCTAssertEqual(doc.manualPlans(on: now, calendar: calendar).map(\.id), [old, today])
+        XCTAssertEqual(doc.manualPlans(on: tomorrow, calendar: calendar).map(\.id), [old, today, future])
         XCTAssertEqual(doc.scheduled(on: past, calendar: calendar).map(\.id), [old])
         XCTAssertEqual(doc.tasks.count, 3)
         XCTAssertTrue(doc.history.isEmpty)
+        XCTAssertEqual(doc, before)
+        doc.complete(id: old, now: now, calendar: calendar)
+        XCTAssertEqual(doc.manualPlans(on: now, calendar: calendar).map(\.id), [today])
+        XCTAssertEqual(doc.history.map(\.task.id), [old])
     }
 
     func testMidnightRegroupsNoticesAndEndedEventsDisappearOnlyFromNotices() throws {

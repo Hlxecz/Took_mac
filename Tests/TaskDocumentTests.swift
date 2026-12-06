@@ -42,6 +42,7 @@ final class TaskDocumentTests: XCTestCase {
     func testWeekdayRepeatSkipsWeekendAndOverdueUsesToday() throws {
         var doc = TaskDocument()
         let id = try doc.add(title: "출근", scheduledDate: day("2026-10-23"), repeatRule: .weekdays)
+        XCTAssertEqual(doc.manualPlans(on: day("2026-10-30"), calendar: calendar).map(\.id), [id])
         doc.complete(id: id, now: day("2026-10-30"), calendar: calendar)
         XCTAssertTrue(calendar.isDate(doc.tasks[0].scheduledDate, inSameDayAs: day("2026-11-02")))
         XCTAssertEqual(doc.upcoming(after: day("2026-10-31"), calendar: calendar).count, 1)
@@ -109,7 +110,7 @@ final class TaskDocumentTests: XCTestCase {
         let third = try doc.add(title: "셋째 계획", scheduledDate: old, now: old)
         doc.move(id: first, to: third)
         XCTAssertEqual(doc.pending(on: old, calendar: calendar).map(\.id), [second, third, first])
-        XCTAssertTrue(doc.pending(on: day("2026-11-30"), calendar: calendar).isEmpty)
+        XCTAssertEqual(doc.pending(on: day("2026-11-30"), calendar: calendar).map(\.id), [second, third, first])
         XCTAssertEqual(doc.scheduled(on: old, calendar: calendar).map(\.id), [second, third, first])
         doc.move(id: first, to: second)
         XCTAssertEqual(doc.tasks.map(\.id), [first, second, third])
@@ -126,7 +127,7 @@ final class TaskDocumentTests: XCTestCase {
         try doc.add(title: "오늘 계획", scheduledDate: now)
         try doc.add(title: "내일 계획", scheduledDate: day("2026-11-01"))
         try doc.add(title: "나중 계획", scheduledDate: day("2026-11-03"))
-        XCTAssertEqual(doc.pending(on: now, calendar: calendar).map(\.title), ["오늘 계획"])
+        XCTAssertEqual(doc.pending(on: now, calendar: calendar).map(\.title), ["지난 계획", "오늘 계획"])
         XCTAssertEqual(doc.scheduled(on: day("2026-11-01"), calendar: calendar).map(\.title), ["내일 계획"])
         XCTAssertEqual(doc.upcoming(after: now, calendar: calendar).map(\.title), ["내일 계획", "나중 계획"])
     }
