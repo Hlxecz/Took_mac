@@ -47,7 +47,7 @@ final class ScheduleNoticeTests: XCTestCase {
         XCTAssertEqual(notices.last?.title, "내일은 이런 일정이 잡혀 있습니다")
         XCTAssertEqual(Set(notices.map(\.id)).count, 2)
         XCTAssertEqual(doc.scheduled(on: date("2026-12-08T00:00:00+09:00"), calendar: calendar).map(\.title), ["모레 AI"])
-        XCTAssertEqual(doc.scheduled(on: now, calendar: calendar).count, 2)
+        XCTAssertEqual(doc.scheduled(on: now, calendar: calendar).count, 3)
         XCTAssertEqual(doc, before)
     }
 

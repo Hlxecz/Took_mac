@@ -280,8 +280,7 @@ struct WidgetView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(event.title).font(.system(size: 12, weight: .medium))
                                     if let dates = try? event.dates() {
-                                        Text(dates.start.formatted(date: .abbreviated, time: event.allDay ? .omitted : .shortened)
-                                             + (event.allDay ? " · 종일" : " ~ " + dates.end.formatted(date: .omitted, time: .shortened)))
+                                        Text(periodText(start: dates.start, end: dates.end, allDay: event.allDay))
                                             .font(.system(size: 10)).foregroundStyle(.secondary)
                                     }
                                 }
@@ -335,7 +334,8 @@ struct WidgetView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(task.title).font(.system(size: 14, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                 if let plan = task.calendarPlan {
-                    Label("\(plan.calendarTitle) · \(plan.isAllDay ? "종일" : plan.start.formatted(date: .omitted, time: .shortened))", systemImage: "calendar")
+                    let multipleDays = plan.end > plan.start && !Calendar.current.isDate(plan.start, inSameDayAs: plan.end.addingTimeInterval(-1))
+                    Label("\(plan.calendarTitle) · \(multipleDays ? periodText(start: plan.start, end: plan.end, allDay: plan.isAllDay) : plan.isAllDay ? "종일" : plan.start.formatted(date: .omitted, time: .shortened))", systemImage: "calendar")
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
                 if task.repeatRule != .none || (tab != .upcoming && task.calendarPlan != nil) {
@@ -369,6 +369,15 @@ struct WidgetView: View {
             .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.08)))
             .padding(.bottom, 8)
+    }
+
+    private func periodText(start: Date, end: Date, allDay: Bool) -> String {
+        let lastDay = allDay ? Calendar.current.date(byAdding: .day, value: -1, to: end)! : end
+        let first = start.formatted(date: .abbreviated, time: allDay ? .omitted : .shortened)
+        let last = Calendar.current.isDate(start, inSameDayAs: lastDay)
+            ? (allDay ? "" : " ~ " + end.formatted(date: .omitted, time: .shortened))
+            : " ~ " + lastDay.formatted(date: .abbreviated, time: allDay ? .omitted : .shortened)
+        return first + last + (allDay ? " · 종일" : "")
     }
 
     private func historyRow(_ record: ActivityRecord) -> some View {

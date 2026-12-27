@@ -53,6 +53,15 @@ public struct TaskItem: Codable, Identifiable, Equatable, Sendable {
         // 직접 적은 계획은 날짜가 지나도 완료할 때까지 남긴다.
         return false
     }
+
+    public func occurs(on date: Date, calendar: Calendar = .current) -> Bool {
+        guard let plan = calendarPlan, plan.end > plan.start,
+              let day = calendar.dateInterval(of: .day, for: date) else {
+            return calendar.isDate(scheduledDate, inSameDayAs: date)
+        }
+        // 종료일 0시는 다음 날에 포함하지 않는다. 종일·시간 지정 일정에 같은 기준을 쓴다.
+        return plan.start < day.end && plan.end > day.start
+    }
 }
 
 public struct ActivityRecord: Codable, Identifiable, Equatable, Sendable {
@@ -114,7 +123,7 @@ public struct TaskDocument: Codable, Equatable, Sendable {
     }
 
     public func scheduled(on date: Date, calendar: Calendar = .current) -> [TaskItem] {
-        tasks.filter { calendar.isDate($0.scheduledDate, inSameDayAs: date) }
+        tasks.filter { $0.occurs(on: date, calendar: calendar) }
     }
 
     public mutating func move(id: UUID, to targetID: UUID) {

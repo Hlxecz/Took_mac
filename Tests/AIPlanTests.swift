@@ -36,6 +36,19 @@ final class AIPlanTests: XCTestCase {
         XCTAssertFalse(question.question.isEmpty)
     }
 
+    func testMultiDayAllDayResultRemainsOneEventAcrossNewYear() throws {
+        let json = #"{"events":[{"title":"연말 여행","start":"2026-12-30T00:00:00+09:00","end":"2027-01-03T00:00:00+09:00","allDay":true}],"question":""}"#
+        let result = try AIPlanResult.decode(Data(json.utf8), calendar: calendar)
+        XCTAssertEqual(result.events.count, 1)
+        let event = try XCTUnwrap(result.events.first)
+        let dates = try event.dates(calendar: calendar)
+        XCTAssertTrue(event.allDay)
+        XCTAssertEqual(calendar.dateComponents([.day], from: dates.start, to: dates.end).day, 4)
+        XCTAssertEqual(calendar.component(.year, from: dates.start), 2026)
+        XCTAssertEqual(calendar.component(.year, from: dates.end), 2027)
+        XCTAssertEqual(calendar.component(.day, from: dates.end), 3)
+    }
+
     func testAICreatedFutureEventsSurviveWeekWindowWithoutDuplicates() throws {
         let now = ISO8601DateFormatter().date(from: "2026-11-30T12:00:00+09:00")!
         let start = ISO8601DateFormatter().date(from: "2027-01-10T15:00:00+09:00")!
